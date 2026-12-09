@@ -135,7 +135,7 @@
       render({ fit: true });
     });
     window.addEventListener('resize', debounce(function () { renderCharts(); }, 150));
-    var onScheme = function () { setTiles(); render({}); };
+    var onScheme = function () { readPalette(); setTiles(); render({}); };
     if (darkMQ.addEventListener) darkMQ.addEventListener('change', onScheme); else darkMQ.addListener(onScheme);
   }
 
@@ -298,7 +298,10 @@
   var uaFitZoom = 6;       // масштаб, за якого вміщується вся Україна (рахується від розміру карти)
 
   function initMap(geo) {
-    map = L.map('map', { zoomSnap: 0.25, zoomDelta: 0.5, minZoom: 4, maxZoom: 17, wheelPxPerZoomLevel: 90 });
+    readPalette();
+    // Крок «+»/«−», подвійного кліку й клавіатури — цілий рівень, коліщатко — стандартне (60 px на рівень);
+    // zoomSnap 0,25 лишається, щоб країна й області вписувались щільно.
+    map = L.map('map', { zoomSnap: 0.25, zoomDelta: 1, minZoom: 4, maxZoom: 17, wheelPxPerZoomLevel: 60 });
     map.attributionControl.setPrefix(false);
     map.createPane('land').style.zIndex = 340;
     map.createPane('borders').style.zIndex = 360;
@@ -327,8 +330,8 @@
     cluster = L.markerClusterGroup({
       maxClusterRadius: function (z) { return z >= 11 ? 24 : z >= 8 ? 40 : z >= 5.5 ? 46 : 72; },
       showCoverageOnHover: false, spiderfyOnMaxZoom: true, zoomToBoundsOnClick: true,
-      animate: !reduceMotion, spiderfyDistanceMultiplier: 1.5,
-      spiderLegPolylineOptions: { weight: 1.5, color: css('--ink-2'), opacity: 0.7 },
+      animate: false, spiderfyDistanceMultiplier: 1.5, // без 0,3 с анімації розпаду груп після кожного наближення
+      spiderLegPolylineOptions: { weight: 1.5, color: pal['--ink-2'], opacity: 0.7 },
       iconCreateFunction: clusterIcon
     }).addTo(map);
     cluster.on('clustermouseover', function (e) { var oe = e.originalEvent; if (oe) showTip(clusterTip(e.layer), oe.clientX, oe.clientY); });
@@ -361,7 +364,7 @@
         var target = function () { return hromadaMode() ? { hromada: p.c, oblast: ob } : { oblast: ob }; };
         layer.on('mouseover mousemove', function (e) { hoverAt(target(), e); });
         layer.on('mouseout', hoverOut);
-        layer.on('click', function () { if (!zoomed()) zoomToArea(target()); });
+        layer.on('click', function (e) { if (zoomed()) hoverAt(target(), e); else zoomToArea(target()); });
       }
     }).addTo(map);
     hoverOut();
@@ -397,34 +400,45 @@
   }
 
   // ---------- стилі меж ----------
+  // Кольори теми читаються один раз (і при зміні теми), а не тисячі разів на кожну зміну масштабу.
+  var pal = {}, landKey = null;
+  function readPalette() {
+    ['--land', '--land-hover', '--land-dim', '--land-line', '--oblast-line', '--ink', '--ink-2'].forEach(function (k) { pal[k] = css(k); });
+    landKey = null;
+  }
   // Поза обраною громадою (або областю) суходіл притлумлений.
   function landFill(ob, code, hovered) {
-    if (hovered) return css('--land-hover');
+    if (hovered) return pal['--land-hover'];
     var f = state.filters, hs = state.hromadas[f.hromada];
     var out = hs ? (code ? code !== f.hromada : ob !== hs.o) : (f.oblast && f.oblast !== ob);
-    return out ? css('--land-dim') : css('--land');
+    return out ? pal['--land-dim'] : pal['--land'];
   }
   function isHovered(p) { return !!hover && (hover.hromada ? hover.hromada === p.c : hover.oblast === oblastName[p.o]); }
   function landStyle(ob) {
     return { fillColor: landFill(ob, null, !!hover && hover.oblast === ob), fillOpacity: zoomed() ? 0 : 1, stroke: false };
   }
   function hromadaStyle(p) {
-    var z = zoomed(), near = hromadaMode();
+    var z = zoomed(), near = hromadaMode(), hov = isHovered(p);
+    // На рівні вулиць заливки немає (під нею підложка), тож наведену громаду видно за легким тоном.
+    var fill = z ? { fillColor: pal['--ink-2'], fillOpacity: hov ? 0.1 : 0 } : { fillColor: landFill(oblastName[p.o], p.c, hov), fillOpacity: 1 };
     if (p.c === state.filters.hromada) {
-      return { fillColor: landFill(oblastName[p.o], p.c, isHovered(p)), fillOpacity: z ? 0 : 1, color: css(z ? '--ink' : '--ink-2'), weight: z ? 3 : 2, opacity: z ? 0.85 : 1 };
+      return L.extend(fill, { color: z ? pal['--ink'] : pal['--ink-2'], weight: z ? 3 : 2, opacity: z ? 0.85 : 1 });
     }
     // На рівні вулиць межі лежать поверх сірої підложки з дорогами, тож вони темніші й товщі.
-    return {
-      fillColor: landFill(oblastName[p.o], p.c, isHovered(p)), fillOpacity: z ? 0 : 1,
-      color: z ? css('--ink-2') : css('--land-line'), weight: z ? 1.6 : (near ? 0.8 : 0.5), opacity: z ? 0.8 : (near ? 0.9 : 0.6)
-    };
+    return L.extend(fill, {
+      color: z ? pal['--ink-2'] : pal['--land-line'], weight: z ? (hov ? 2.4 : 1.6) : (near ? 0.8 : 0.5), opacity: z ? 0.8 : (near ? 0.9 : 0.6)
+    });
   }
   function borderStyle(ob) {
     var z = zoomed(), sel = state.filters.oblast === ob;
-    if (z) return { fill: false, color: css('--ink-2'), weight: 3, opacity: 0.6 };
-    return { fill: false, color: sel ? css('--ink-2') : css('--oblast-line'), weight: sel ? 2 : 1.3, opacity: 1 };
+    if (z) return { fill: false, color: pal['--ink-2'], weight: 3, opacity: 0.6 };
+    return { fill: false, color: sel ? pal['--ink-2'] : pal['--oblast-line'], weight: sel ? 2 : 1.3, opacity: 1 };
   }
+  // Перефарбовує межі, лише коли їхній вигляд справді змінився: поріг масштабу, фільтр, тема, шари.
   function restyleLand() {
+    var key = [zoomed(), hromadaMode(), state.filters.oblast, state.filters.hromada, !!hromadaLayer, !!oblastFill].join('|');
+    if (key === landKey) return;
+    landKey = key;
     if (hromadaLayer) {
       hromadaLayer.setStyle(function (f) { return hromadaStyle(f.properties); });
       var hi = hromadaInfo[state.filters.hromada];
@@ -437,7 +451,6 @@
   // ---------- наведення й натискання на області та громади ----------
   var hoverTip = null;
   function hoverAt(t, e) {
-    if (zoomed()) { hoverOut(); return; }
     if (!hover || hover.oblast !== t.oblast || hover.hromada !== t.hromada) {
       var old = hover;
       hover = t;
@@ -493,7 +506,7 @@
       var s = SL.summarize(rows);
       box.appendChild(h('div', { text: SL.fmtMetric(s.count, 'count') + ', кошторисна вартість ' + SL.fmtMoney(s.estimate) }));
     }
-    box.appendChild(h('div', { 'class': 't-hint', text: 'Натисніть, щоб наблизити' }));
+    if (!zoomed()) box.appendChild(h('div', { 'class': 't-hint', text: 'Натисніть, щоб наблизити' }));
     return box;
   }
 
