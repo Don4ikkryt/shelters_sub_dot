@@ -10,11 +10,11 @@
 
   var state = {
     items: [], filtered: [], filters: SL.emptyFilters(), metric: 'count', sel: null,
-    sort: { key: 'allocated', dir: -1 }, years: [], oblasts: []
+    sort: { key: 'estimate', dir: -1 }, years: [], oblasts: [], hromadas: {}
   };
   var map, tiles, uaBounds, markers = [], oblastBounds = {};
   var oblastFill = null, oblastLines = null, hromadaLayer = null, cluster = null, clusterKey = null, hover = null;
-  var hromadaOf = [], hromadaInfo = {}, hromadasByOblast = {}, oblastName = {};
+  var hromadaInfo = {}, hromadasByOblast = {}, oblastName = {}, hromadaOptsFor = null;
   var lastOblastFit = null;
 
   // ---------- дрібні помічники ----------
@@ -94,7 +94,13 @@
   });
 
   function init(data, geo) {
-    state.items = data.items.map(function (it, n) { it.n = n; return it; });
+    state.hromadas = data.hromadas || {};
+    state.items = data.items.map(function (it, n) {
+      it.n = n;
+      var hh = state.hromadas[it.hc];
+      if (hh && hh.was) it.hn = hh.n; // нова назва перейменованої громади — щоб і її знаходив пошук
+      return it;
+    });
 
     var obl = {}, yrs = {};
     state.items.forEach(function (it) { obl[it.oblast] = 1; yrs[it.year] = 1; });
@@ -160,8 +166,10 @@
       chips.appendChild(b);
     });
 
-    [['f-oblast', 'oblast'], ['f-year', 'year'], ['f-funding', 'funding'], ['f-kind', 'kind'], ['f-risk', 'risk']].forEach(function (p) {
-      $(p[0]).addEventListener('change', function (e) { state.filters[p[1]] = e.target.value; render({ fit: p[1] === 'oblast' }); });
+    $('f-oblast').addEventListener('change', function (e) { setOblast(e.target.value); render({ fit: true }); });
+    $('f-hromada').addEventListener('change', function (e) { state.filters.hromada = e.target.value; render({ fit: true }); });
+    [['f-year', 'year'], ['f-funding', 'funding'], ['f-kind', 'kind'], ['f-risk', 'risk']].forEach(function (p) {
+      $(p[0]).addEventListener('change', function (e) { state.filters[p[1]] = e.target.value; render({}); });
     });
     $('f-q').addEventListener('input', debounce(function (e) { state.filters.q = e.target.value.trim(); render({}); }, 180));
     $('reset').addEventListener('click', function () {
@@ -190,8 +198,35 @@
     });
   }
 
+  // Громади з проєктами: обраної області або всі, згруповані за областями. Перейменовані — під новою
+  // назвою, у дужках — як у базі.
+  function hromadaLabel(c) {
+    var x = state.hromadas[c];
+    return hromadaName(x.n) + (x.was ? ' (' + x.was.join(', ') + ')' : '');
+  }
+  function fillHromadaSelect() {
+    var key = state.filters.oblast || '*';
+    if (hromadaOptsFor === key) return;
+    hromadaOptsFor = key;
+    var sel = $('f-hromada');
+    while (sel.options.length > 1) sel.remove(1);
+    Array.prototype.slice.call(sel.querySelectorAll('optgroup')).forEach(function (g) { g.remove(); });
+    var codes = Object.keys(state.hromadas).sort(function (a, b) { return state.hromadas[a].n.localeCompare(state.hromadas[b].n, 'uk'); });
+    if (state.filters.oblast) {
+      fillSelect(sel, codes.filter(function (c) { return state.hromadas[c].o === state.filters.oblast; }), hromadaLabel);
+    } else {
+      state.oblasts.forEach(function (o) {
+        var g = h('optgroup', { label: oblastTitle(o) });
+        fillSelect(g, codes.filter(function (c) { return state.hromadas[c].o === o; }), hromadaLabel);
+        if (g.children.length) sel.appendChild(g);
+      });
+    }
+  }
+
   function syncControls() {
     var f = state.filters;
+    fillHromadaSelect();
+    $('f-hromada').value = f.hromada;
     $('f-oblast').value = f.oblast; $('f-year').value = f.year; $('f-funding').value = f.funding;
     $('f-kind').value = f.kind; $('f-risk').value = f.risk;
     if (document.activeElement !== $('f-q')) $('f-q').value = f.q;
@@ -208,13 +243,25 @@
     $('reset').disabled = !anyFilter();
   }
 
+  // Область змінили — громада іншої області (або «усі області») знімається.
+  function setOblast(v) {
+    var hh = state.hromadas[state.filters.hromada];
+    state.filters.oblast = v;
+    if (hh && hh.o !== v) state.filters.hromada = '';
+  }
+
   function anyFilter(except) {
-    var f = state.filters;
-    return Object.keys(f).some(function (k) { return k !== except && (k === 'types' ? f.types.length > 0 : !!f[k]); });
+    var f = state.filters, ex = [].concat(except || []);
+    return Object.keys(f).some(function (k) { return ex.indexOf(k) < 0 && (k === 'types' ? f.types.length > 0 : !!f[k]); });
   }
 
   // ---------- головний цикл ----------
   function render(opts) {
+    // Обрана громада тягне за собою свою область; невідома (старе посилання) чи з іншої області — знімається.
+    var hf = state.filters.hromada, hh = state.hromadas[hf];
+    if (hf && !hh) state.filters.hromada = '';
+    else if (hh && !state.filters.oblast) state.filters.oblast = hh.o;
+    else if (hh && hh.o !== state.filters.oblast) state.filters.hromada = '';
     state.filtered = SL.applyFilters(state.items, state.filters);
     if (state.sel !== null && !state.filtered.some(function (it) { return it.n === state.sel; })) state.sel = null;
     syncControls();
@@ -230,22 +277,17 @@
   // ---------- підсумки ----------
   function renderTotals() {
     var t = SL.summarize(state.filtered);
-    var scope = state.filters.oblast ? oblastTitle(state.filters.oblast) : 'Уся Україна';
-    if (anyFilter('oblast')) scope += ', з урахуванням фільтрів';
+    var hs = state.hromadas[state.filters.hromada];
+    var scope = hs ? hromadaName(hs.n) + (/^(Київ|Севастополь)$/.test(hs.o) ? '' : ', ' + oblastTitle(hs.o))
+      : state.filters.oblast ? oblastTitle(state.filters.oblast) : 'Уся Україна';
+    if (anyFilter(['oblast', 'hromada'])) scope += ', з урахуванням фільтрів';
     $('scope').textContent = scope;
-    var p = SL.fmtMoneyParts(t.allocated);
-    var hero = clear($('t-allocated'));
+    var p = SL.fmtMoneyParts(t.estimate);
+    var hero = clear($('t-estimate'));
     hero.appendChild(document.createTextNode(p.num + ' '));
     hero.appendChild(h('span', { 'class': 'unit', text: p.unit }));
-    $('t-used').textContent = t.allocated > 0
-      ? 'Використано ' + SL.fmtMoney(t.used) + ', або ' + SL.fmtPct(t.usedPct) + ' виділеного.'
-      : '';
     $('t-count').textContent = SL.fmtInt(t.count);
-    $('t-schools').textContent = SL.fmtInt(t.schools);
     $('t-capacity').textContent = SL.fmtInt(t.capacity);
-    var ep = SL.fmtMoneyParts(t.estimate), est = clear($('t-estimate'));
-    est.appendChild(document.createTextNode(ep.num + ' '));
-    est.appendChild(h('span', { 'class': 'unit', text: ep.unit }));
   }
 
   // ---------- карта ----------
@@ -308,7 +350,6 @@
 
   // Межі громад вантажаться після першого показу карти: файл великий, а сторінка не мусить на нього чекати.
   function addHromadas(hg) {
-    hromadaOf = SL.locate(state.items, hg.features);
     hromadaLayer = L.geoJSON(hg, {
       renderer: L.canvas({ pane: 'land', padding: 0.3 }),
       attribution: 'Межі громад: <a href="https://data.humdata.org/dataset/cod-ab-ukr">OCHA, HDX</a>',
@@ -326,6 +367,10 @@
     hoverOut();
     map.removeLayer(oblastFill);
     oblastFill = null;
+    restyleLand();
+    if (state.filters.hromada && hromadaInfo[state.filters.hromada]) {
+      fitArea(hromadaInfo[state.filters.hromada].layer.getBounds(), 12);
+    }
   }
 
   // На вузькому екрані вся Україна вміщується лише дрібніше за масштаб 5.
@@ -352,27 +397,39 @@
   }
 
   // ---------- стилі меж ----------
-  function landFill(ob, hovered) {
-    var sel = state.filters.oblast;
-    return hovered ? css('--land-hover') : (sel && sel !== ob ? css('--land-dim') : css('--land'));
+  // Поза обраною громадою (або областю) суходіл притлумлений.
+  function landFill(ob, code, hovered) {
+    if (hovered) return css('--land-hover');
+    var f = state.filters, hs = state.hromadas[f.hromada];
+    var out = hs ? (code ? code !== f.hromada : ob !== hs.o) : (f.oblast && f.oblast !== ob);
+    return out ? css('--land-dim') : css('--land');
   }
   function isHovered(p) { return !!hover && (hover.hromada ? hover.hromada === p.c : hover.oblast === oblastName[p.o]); }
   function landStyle(ob) {
-    return { fillColor: landFill(ob, !!hover && hover.oblast === ob), fillOpacity: zoomed() ? 0 : 1, stroke: false };
+    return { fillColor: landFill(ob, null, !!hover && hover.oblast === ob), fillOpacity: zoomed() ? 0 : 1, stroke: false };
   }
   function hromadaStyle(p) {
     var z = zoomed(), near = hromadaMode();
+    if (p.c === state.filters.hromada) {
+      return { fillColor: landFill(oblastName[p.o], p.c, isHovered(p)), fillOpacity: z ? 0 : 1, color: css(z ? '--ink' : '--ink-2'), weight: z ? 3 : 2, opacity: z ? 0.85 : 1 };
+    }
+    // На рівні вулиць межі лежать поверх сірої підложки з дорогами, тож вони темніші й товщі.
     return {
-      fillColor: landFill(oblastName[p.o], isHovered(p)), fillOpacity: z ? 0 : 1,
-      color: z ? css('--ink-2') : css('--land-line'), weight: near || z ? 0.8 : 0.5, opacity: z ? 0.3 : (near ? 0.9 : 0.6)
+      fillColor: landFill(oblastName[p.o], p.c, isHovered(p)), fillOpacity: z ? 0 : 1,
+      color: z ? css('--ink-2') : css('--land-line'), weight: z ? 1.6 : (near ? 0.8 : 0.5), opacity: z ? 0.8 : (near ? 0.9 : 0.6)
     };
   }
   function borderStyle(ob) {
     var z = zoomed(), sel = state.filters.oblast === ob;
-    return { fill: false, color: sel ? css('--ink-2') : css('--oblast-line'), weight: sel ? 2 : 1.3, opacity: z ? 0.8 : 1 };
+    if (z) return { fill: false, color: css('--ink-2'), weight: 3, opacity: 0.6 };
+    return { fill: false, color: sel ? css('--ink-2') : css('--oblast-line'), weight: sel ? 2 : 1.3, opacity: 1 };
   }
   function restyleLand() {
-    if (hromadaLayer) hromadaLayer.setStyle(function (f) { return hromadaStyle(f.properties); });
+    if (hromadaLayer) {
+      hromadaLayer.setStyle(function (f) { return hromadaStyle(f.properties); });
+      var hi = hromadaInfo[state.filters.hromada];
+      if (hi) hi.layer.bringToFront(); // контур обраної громади — поверх сусідніх
+    }
     if (oblastFill) oblastFill.setStyle(function (f) { return landStyle(f.properties.name); });
     oblastLines.setStyle(function (f) { return borderStyle(f.properties.name); });
   }
@@ -409,17 +466,23 @@
   function zoomToArea(t) {
     hoverOut();
     var b = t.hromada ? hromadaInfo[t.hromada].layer.getBounds() : oblastBounds[t.oblast];
-    if (b) map.fitBounds(b, { padding: [24, 24], maxZoom: t.hromada ? 12 : 11, animate: !reduceMotion });
+    if (b) fitArea(b, t.hromada ? 12 : 11);
   }
-  function hromadaTitle(name) { return /^(Київ|Севастополь)$/.test(name) ? 'м. ' + name : name + ' громада'; }
+  // Як fitBounds, але на рівні вулиць масштаб цілий: за дробового плитки OSM розмиті й між ними видно шви.
+  function fitArea(b, maxZ) {
+    var z = Math.min(maxZ, map.getBoundsZoom(b, false, L.point(48, 48)));
+    if (z >= STREET_Z) z = Math.floor(z);
+    map.setView(b.getCenter(), z, { animate: !reduceMotion });
+  }
+  function hromadaName(name) { return /^(Київ|Севастополь)$/.test(name) ? 'м. ' + name : name + ' громада'; }
 
   function areaTip(t) {
     var all = state.items, rows = SL.applyFilters(state.items, state.filters, 'oblast'), title, sub = null;
     var inArea = t.hromada
-      ? function (it) { return hromadaOf[it.n] === t.hromada; }
+      ? function (it) { return it.hc === t.hromada; }
       : function (it) { return it.oblast === t.oblast; };
     if (t.hromada) {
-      title = hromadaTitle(hromadaInfo[t.hromada].name);
+      title = hromadaName(hromadaInfo[t.hromada].name);
       if (t.oblast !== 'Київ' && t.oblast !== 'Севастополь') sub = oblastTitle(t.oblast);
     } else title = oblastTitle(t.oblast);
     rows = rows.filter(inArea);
@@ -428,7 +491,7 @@
     if (!rows.length) box.appendChild(h('div', { text: all.some(inArea) ? 'Немає проєктів за фільтрами' : 'Проєктів у базі немає' }));
     else {
       var s = SL.summarize(rows);
-      box.appendChild(h('div', { text: SL.fmtMetric(s.count, 'count') + ', ' + SL.fmtMoney(s.allocated) + ' виділено' }));
+      box.appendChild(h('div', { text: SL.fmtMetric(s.count, 'count') + ', кошторисна вартість ' + SL.fmtMoney(s.estimate) }));
     }
     box.appendChild(h('div', { 'class': 't-hint', text: 'Натисніть, щоб наблизити' }));
     return box;
@@ -464,15 +527,15 @@
     return L.divIcon({ className: 'cl', iconSize: [d, d], html: donutSVG(by, ms.length, d, sel) });
   }
   function clusterTip(c) {
-    var ms = c.getAllChildMarkers(), by = {}, alloc = 0;
-    ms.forEach(function (m) { by[m.it.type] = (by[m.it.type] || 0) + 1; alloc += m.it.allocated || 0; });
+    var ms = c.getAllChildMarkers(), by = {}, est = 0;
+    ms.forEach(function (m) { by[m.it.type] = (by[m.it.type] || 0) + 1; est += m.it.estimate || 0; });
     var box = h('div', null, [h('div', { 'class': 't-title', text: SL.fmtMetric(ms.length, 'count') + ' поруч' })]);
     SL.TYPES.forEach(function (t) {
       if (!by[t]) return;
       var k = h('span', { 'class': 'k' }, [h('i', { style: 'background:' + typeColor(t) }), SL.TYPE_LABEL[t]]);
       box.appendChild(h('div', { 'class': 't-row' }, [k, h('b', { text: SL.fmtInt(by[t]) })]));
     });
-    box.appendChild(h('div', { 'class': 't-row t-total' }, [h('span', { 'class': 'k', text: 'Виділено' }), h('b', { text: SL.fmtMoney(alloc) })]));
+    box.appendChild(h('div', { 'class': 't-row t-total' }, [h('span', { 'class': 'k', text: 'Кошторисна вартість' }), h('b', { text: SL.fmtMoney(est) })]));
     box.appendChild(h('div', { 'class': 't-hint', text: 'Натисніть, щоб наблизити' }));
     return box;
   }
@@ -481,7 +544,7 @@
     return h('div', null, [
       h('b', { text: it.school || it.project }),
       h('span', { text: SL.TYPE_LABEL[it.type] + (it.capacity ? ', ' + SL.fmtMetric(it.capacity, 'capacity') : '') }),
-      h('div', { text: 'Виділено ' + SL.fmtMoney(it.allocated) })
+      h('div', { text: 'Кошторисна вартість ' + SL.fmtMoney(it.estimate) })
     ]);
   }
 
@@ -499,10 +562,16 @@
     $('map-empty').hidden = state.filtered.length > 0;
 
     if (fit) {
-      var fk = state.filters.oblast || '';
-      if (fk !== lastOblastFit || !state.filters.oblast) {
-        var b = state.filters.oblast && oblastBounds[state.filters.oblast] ? oblastBounds[state.filters.oblast] : uaBounds;
-        map.fitBounds(b, { padding: [24, 24], animate: !reduceMotion });
+      var f = state.filters, fk = (f.oblast || '') + '|' + (f.hromada || '');
+      if (fk !== lastOblastFit || (!f.oblast && !f.hromada)) {
+        var b = uaBounds, maxZ = 18;
+        if (f.hromada) {
+          // Межі громад можуть ще вантажитись — тоді до точок громади.
+          var hi = hromadaInfo[f.hromada];
+          b = hi ? hi.layer.getBounds() : L.latLngBounds(state.filtered.map(function (it) { return [it.lat, it.lon]; }));
+          maxZ = 12;
+        } else if (f.oblast && oblastBounds[f.oblast]) b = oblastBounds[f.oblast];
+        if (b.isValid()) fitArea(b, maxZ);
         lastOblastFit = fk;
       }
     }
@@ -579,8 +648,6 @@
       ['Місць в укритті', SL.fmtInt(it.capacity)],
       ['Учнів у закладі', SL.fmtInt(it.students)],
       ['Кошторисна вартість', SL.fmtMoneyFull(it.estimate)],
-      ['Виділено', SL.fmtMoneyFull(it.allocated)],
-      ['Використано', SL.fmtMoneyFull(it.used) + (it.allocated > 0 && it.used !== null ? ' (' + SL.fmtPct(it.used / it.allocated) + ')' : '')],
       ['Фінансування', SL.fundingLabel(it.funding)],
       ['Ризик громади', it.risk || '—'],
       ['Тип закладу', SL.KIND_LABEL[it.kind] || it.kind],
@@ -700,7 +767,7 @@
       });
       g.appendChild(s('text', { 'class': 'val', x: m.l + r.total * k + 6, y: y0 + rh / 2 + 4.5, text: SL.fmtShort(r.total, metric) }));
       attachRowTip(g, oblastTitle(r.key), r, metric);
-      rowActivate(g, function () { hideTip(); state.filters.oblast = on ? '' : r.key; render({ fit: true }); });
+      rowActivate(g, function () { hideTip(); setOblast(on ? '' : r.key); render({ fit: true }); });
       svg.appendChild(g);
     });
     svg.appendChild(s('line', { 'class': 'base', x1: m.l, x2: m.l, y1: m.t, y2: H - m.b }));
@@ -715,8 +782,7 @@
     { key: 'year', label: 'Рік', num: true },
     { key: 'capacity', label: 'Місць', num: true },
     { key: 'students', label: 'Учнів', num: true },
-    { key: 'allocated', label: 'Виділено, грн', num: true },
-    { key: 'used', label: 'Використано, грн', num: true }
+    { key: 'estimate', label: 'Кошторисна вартість, грн', num: true }
   ];
 
   function sortedRows(list) {
@@ -764,8 +830,7 @@
       r.appendChild(h('td', { 'class': 'num', text: String(it.year) }));
       r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.capacity) }));
       r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.students) }));
-      r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.allocated) }));
-      r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.used) }));
+      r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.estimate) }));
       frag.appendChild(r);
     });
     tbody.appendChild(frag);

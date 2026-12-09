@@ -16,7 +16,7 @@
   var KIND_LABEL = { 'ЗЗСО': 'Загальна середня освіта', 'ПТО/ФПО': 'Професійна (фахова) освіта' };
   var METRICS = {
     count: { label: 'Кількість проєктів', value: function () { return 1; } },
-    allocated: { label: 'Виділено коштів', value: function (it) { return it.allocated || 0; } },
+    estimate: { label: 'Кошторисна вартість', value: function (it) { return it.estimate || 0; } },
     capacity: { label: 'Місць в укриттях', value: function (it) { return it.capacity || 0; } }
   };
 
@@ -41,18 +41,19 @@
   }
 
   function emptyFilters() {
-    return { oblast: '', types: [], year: '', funding: '', kind: '', risk: '', q: '' };
+    return { oblast: '', hromada: '', types: [], year: '', funding: '', kind: '', risk: '', q: '' };
   }
 
   function matches(it, f, skip) {
     if (f.oblast && skip !== 'oblast' && it.oblast !== f.oblast) return false;
+    if (f.hromada && skip !== 'hromada' && skip !== 'oblast' && it.hc !== f.hromada) return false; // skip 'oblast' — без усієї географії
     if (f.types && f.types.length && skip !== 'types' && f.types.indexOf(it.type) < 0) return false;
     if (f.year && skip !== 'year' && String(it.year) !== String(f.year)) return false;
     if (f.funding && fundingGroup(it.funding) !== f.funding) return false;
     if (f.kind && it.kind !== f.kind) return false;
     if (f.risk && it.risk !== f.risk) return false;
     if (f.q) {
-      var hay = norm([it.school, it.project, it.hromada, it.settlement, it.oblast, it.id].join(' '));
+      var hay = norm([it.school, it.project, it.hromada, it.hn, it.settlement, it.oblast, it.id].join(' '));
       var words = norm(f.q).split(' ');
       for (var i = 0; i < words.length; i++) if (words[i] && hay.indexOf(words[i]) < 0) return false;
     }
@@ -65,18 +66,12 @@
   }
 
   function summarize(items) {
-    var s = { count: items.length, schools: 0, capacity: 0, students: 0, estimate: 0, allocated: 0, used: 0, usedPct: null };
-    var ids = {};
+    var s = { count: items.length, capacity: 0, students: 0, estimate: 0 };
     items.forEach(function (it) {
-      ids[it.id] = 1;
       s.capacity += it.capacity || 0;
       s.students += it.students || 0;
       s.estimate += it.estimate || 0;
-      s.allocated += it.allocated || 0;
-      s.used += it.used || 0;
     });
-    s.schools = Object.keys(ids).length;
-    s.usedPct = s.allocated > 0 ? s.used / s.allocated : null;
     return s;
   }
 
@@ -132,7 +127,7 @@
 
   // Короткий підпис значення на діаграмі: «1,2 млрд», «350 млн», «12 тис.», «245».
   function fmtShort(v, metric) {
-    if (metric === 'allocated') {
+    if (metric === 'estimate') {
       if (v >= 1e9) return trimZero(nf1.format(v / 1e9)) + ' млрд';
       if (v >= 1e6) return nf0.format(v / 1e6) + ' млн';
       if (v >= 1e3) return nf0.format(v / 1e3) + ' тис.';
@@ -146,7 +141,7 @@
 
   // Короткі підписи осі: 0, 500 млн, 1 млрд; для лічильників — 1 000 / 10 тис.
   function fmtTick(v, metric) {
-    if (metric === 'allocated') {
+    if (metric === 'estimate') {
       if (v === 0) return '0';
       if (v >= 1e9) return trimZero(nf1.format(v / 1e9)) + ' млрд';
       if (v >= 1e6) return nf0.format(v / 1e6) + ' млн';
@@ -159,7 +154,7 @@
   function trimZero(s) { return s.replace(/,0$/, ''); }
 
   function fmtMetric(v, metric) {
-    if (metric === 'allocated') return fmtMoney(v);
+    if (metric === 'estimate') return fmtMoney(v);
     if (metric === 'capacity') return fmtInt(v) + ' ' + plural(v, 'місце', 'місця', 'місць');
     return fmtInt(v) + ' ' + plural(v, 'проєкт', 'проєкти', 'проєктів');
   }
@@ -189,7 +184,7 @@
   }
 
   // ---------- стан в адресі ----------
-  var HASH_KEYS = { oblast: 'ob', year: 'y', funding: 'f', kind: 'k', risk: 'r', q: 'q' };
+  var HASH_KEYS = { oblast: 'ob', hromada: 'h', year: 'y', funding: 'f', kind: 'k', risk: 'r', q: 'q' };
 
   function toHash(f, extra) {
     var p = new URLSearchParams();
@@ -214,8 +209,8 @@
     ['Заклад', 'school'], ['Назва проєкту', 'project'], ['Область', 'oblastFull'], ['Громада', 'hromada'],
     ['Населений пункт', 'settlement'], ['ID закладу (АІКОМ)', 'id'], ['Тип закладу', 'kind'],
     ['Тип укриття', 'type'], ['Рік завершення', 'year'], ['Місць в укритті', 'capacity'],
-    ['Кількість учнів', 'students'], ['Кошторисна вартість, грн', 'estimate'], ['Виділено, грн', 'allocated'],
-    ['Використано, грн', 'used'], ['Фінансування', 'funding'], ['Рівень ризику громади', 'risk'],
+    ['Кількість учнів', 'students'], ['Кошторисна вартість, грн', 'estimate'],
+    ['Фінансування', 'funding'], ['Рівень ризику громади', 'risk'],
     ['Широта', 'lat'], ['Довгота', 'lon']
   ];
 
@@ -239,74 +234,12 @@
     return Math.max(4, Math.min(17, 2.5 + Math.sqrt(capacity) / 2.6));
   }
 
-  // ---------- громади ----------
-  // Яка громада (полігон з меж громад) містить точку. Межі — GeoJSON, координати [довгота, широта].
-  // Повертає масив кодів громад у порядку точок; null — точка поза всіма громадами.
-  function inRing(x, y, ring) {
-    var inside = false;
-    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
-      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-    }
-    return inside;
-  }
-  function inPolygon(x, y, rings) {
-    if (!inRing(x, y, rings[0])) return false;
-    for (var k = 1; k < rings.length; k++) if (inRing(x, y, rings[k])) return false;
-    return true;
-  }
-  function locate(points, features) {
-    var idx = features.map(function (f) {
-      var g = f.geometry, polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
-      var b = [Infinity, Infinity, -Infinity, -Infinity];
-      polys.forEach(function (p) {
-        p[0].forEach(function (c) {
-          if (c[0] < b[0]) b[0] = c[0]; if (c[1] < b[1]) b[1] = c[1];
-          if (c[0] > b[2]) b[2] = c[0]; if (c[1] > b[3]) b[3] = c[1];
-        });
-      });
-      return { code: f.properties.c, polys: polys, b: b };
-    });
-    return points.map(function (pt) {
-      var x = pt.lon, y = pt.lat, i, k, e;
-      for (i = 0; i < idx.length; i++) {
-        e = idx[i];
-        if (x < e.b[0] || x > e.b[2] || y < e.b[1] || y > e.b[3]) continue;
-        for (k = 0; k < e.polys.length; k++) if (inPolygon(x, y, e.polys[k])) return e.code;
-      }
-      // Сусідні громади в джерелі не мають спільних вершин, і між ними бувають щілини в кілька метрів:
-      // точка в такій щілині дістається найближчій громаді, якщо та ближче за NEAR.
-      var best = null, bestD = NEAR, kx = Math.cos(y * Math.PI / 180);
-      for (i = 0; i < idx.length; i++) {
-        e = idx[i];
-        if (x < e.b[0] - NEAR || x > e.b[2] + NEAR || y < e.b[1] - NEAR || y > e.b[3] + NEAR) continue;
-        for (k = 0; k < e.polys.length; k++) {
-          var d = ringDist(x * kx, y, e.polys[k][0], kx);
-          if (d < bestD) { bestD = d; best = e.code; }
-        }
-      }
-      return best;
-    });
-  }
-  var NEAR = 0.005; // градуси широти, ≈ 550 м
-  function ringDist(px, py, ring, kx) {
-    var m = Infinity;
-    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      var ax = ring[j][0] * kx, ay = ring[j][1], bx = ring[i][0] * kx, by = ring[i][1];
-      var dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
-      var t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
-      var ex = ax + t * dx - px, ey = ay + t * dy - py, d = Math.sqrt(ex * ex + ey * ey);
-      if (d < m) m = d;
-    }
-    return m;
-  }
-
   return {
     TYPES: TYPES, TYPE_LABEL: TYPE_LABEL, RISKS: RISKS, FUNDING: FUNDING, KINDS: KINDS, KIND_LABEL: KIND_LABEL,
     METRICS: METRICS, fundingGroup: fundingGroup, fundingLabel: fundingLabel, norm: norm,
     emptyFilters: emptyFilters, applyFilters: applyFilters, summarize: summarize, breakdown: breakdown,
     fmtInt: fmtInt, fmtMoney: fmtMoney, fmtMoneyParts: fmtMoneyParts, fmtShort: fmtShort, fmtMoneyFull: fmtMoneyFull, fmtTick: fmtTick, fmtMetric: fmtMetric,
     fmtPct: fmtPct, plural: plural, niceTicks: niceTicks, toHash: toHash, fromHash: fromHash, toCSV: toCSV,
-    radius: radius, locate: locate
+    radius: radius
   };
 });

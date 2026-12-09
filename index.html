@@ -25,6 +25,10 @@
       <span>Область</span>
       <select id="f-oblast"><option value="">Усі області</option></select>
     </label>
+    <label class="fld">
+      <span>Громада</span>
+      <select id="f-hromada"><option value="">Усі громади</option></select>
+    </label>
     <fieldset class="fld types" id="f-types">
       <legend>Тип укриття</legend>
       <div class="chips" id="type-chips"></div>
@@ -62,13 +66,10 @@
     <aside class="panel" aria-live="polite">
       <section class="totals" aria-label="Підсумки за вибраними фільтрами">
         <p class="scope" id="scope">Уся Україна</p>
-        <p class="hero"><span class="hero-num" id="t-allocated">—</span><span class="hero-label">виділено з державного бюджету</span></p>
-        <p class="hero-sub" id="t-used"></p>
+        <p class="hero"><span class="hero-num" id="t-estimate">—</span><span class="hero-label">кошторисна вартість проєктів</span></p>
         <dl class="tiles">
           <div><dt>Проєктів</dt><dd id="t-count">—</dd></div>
-          <div><dt>Закладів</dt><dd id="t-schools">—</dd></div>
           <div><dt>Місць в укриттях</dt><dd id="t-capacity">—</dd></div>
-          <div><dt>Кошторисна вартість</dt><dd id="t-estimate">—</dd></div>
         </dl>
       </section>
       <section class="detail" id="detail" aria-label="Обраний проєкт">

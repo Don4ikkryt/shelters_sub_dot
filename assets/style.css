@@ -156,7 +156,6 @@ a { color: inherit; text-underline-offset: 2px; }
 .hero-num { font: 700 52px/1 var(--display); letter-spacing: -0.02em; }
 .hero-num .unit { font-size: 22px; font-weight: 600; letter-spacing: 0; }
 .hero-label { font-size: 14px; color: var(--ink-2); }
-.hero-sub { margin: 10px 0 0; font-size: 14px; }
 .tiles { margin: 18px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px; border-top: 1px solid var(--hair); padding-top: 16px; }
 .tiles div { min-width: 0; }
 .tiles dt { font-size: 13px; color: var(--ink-2); }
