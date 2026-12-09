@@ -17,6 +17,7 @@
   --land-hover: #c8d1da;
   --land-dim: #e6eaee;
   --land-line: #ffffff;
+  --oblast-line: #95a3b1;
   --focus: #1757ac;
   --t1: #257de0;  /* Кап.ремонт та реконструкція ПРУ */
   --t2: #f47230;  /* Найпростіше укриття */
@@ -41,6 +42,7 @@
     --land-hover: #314150;
     --land-dim: #1d2833;
     --land-line: #10171e;
+    --oblast-line: #5d6e7e;
     --focus: #84b9f3;
     --t1: #338ced;
     --t2: #e76624;
@@ -136,6 +138,16 @@ a { color: inherit; text-underline-offset: 2px; }
 .map-legend .sizes figure { margin: 0; display: grid; justify-items: center; gap: 2px; color: var(--ink-2); font-size: 12px; }
 .map-legend .sizes i { display: block; border-radius: 50%; border: 1.5px solid var(--ink-2); }
 .map-legend .cap { color: var(--ink-2); font-size: 12px; }
+.map-legend .clus { display: flex; align-items: center; gap: 8px; max-width: 230px; color: var(--ink-2); font-size: 12px; line-height: 1.35; padding-top: 8px; border-top: 1px solid var(--hair); }
+.map-legend .cl-sample { flex: none; display: block; width: 30px; height: 30px; }
+
+/* точки й групи точок на карті */
+.pt span { display: block; width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--ring); }
+.pt.on span { border: 3px solid var(--sel); }
+.cl { cursor: pointer; }
+.cl svg { display: block; overflow: visible; }
+.cl-bg { fill: var(--surface); stroke: var(--ring); stroke-width: 1.5; }
+.cl-n { font: 600 12px var(--body); fill: var(--ink); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
 
 .panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .totals, .detail { background: var(--surface); border-radius: var(--r-lg); padding: 20px 22px; }
@@ -228,6 +240,8 @@ td.school { min-width: 280px; max-width: 460px; }
 .tip .t-row .k i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
 .tip .t-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .tip .t-total { border-top: 1px solid var(--hair); margin-top: 6px; padding-top: 6px; }
+.tip .t-sub { color: var(--ink-2); margin: -4px 0 4px; }
+.tip .t-hint { color: var(--ink-2); margin-top: 6px; font-size: 12px; }
 .leaflet-tooltip.pt-tip { background: var(--surface); color: var(--ink); border: 1px solid var(--hair); border-radius: 10px; box-shadow: 0 6px 24px rgba(10, 20, 30, .14); padding: 8px 10px; font: 13px/1.4 var(--body); white-space: normal; width: max-content; max-width: 280px; }
 .leaflet-tooltip.pt-tip::before { display: none; }
 .pt-tip b { font-weight: 600; display: block; margin-bottom: 2px; }
@@ -252,7 +266,7 @@ td.school { min-width: 280px; max-width: 460px; }
   .map-wrap { height: auto; min-height: 0; max-height: none; }
   #map { position: relative; inset: auto; height: max(360px, 92vw); }
   .map-legend { position: static; margin: 0; border: 0; border-top: 1px solid var(--hair); border-radius: 0; font-size: 12px; padding: 10px 14px; grid-template-columns: 1fr 1fr; }
-  .map-legend .sizes, .map-legend .cap { grid-column: 1 / -1; }
+  .map-legend .sizes, .map-legend .cap, .map-legend .clus { grid-column: 1 / -1; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 @media (forced-colors: active) { .chip .dot, .map-legend .dot, .legend i, td .tdot { forced-color-adjust: none; } }

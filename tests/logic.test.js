@@ -32,6 +32,27 @@ test('області з даних збігаються з назвами меж
   for (const it of items) assert.ok(names.has(it.oblast), it.oblast);
 });
 
+test('громади: кожна точка лежить у громаді своєї області', () => {
+  const geo = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'oblasts.json'), 'utf8'));
+  const hg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'hromadas.json'), 'utf8'));
+  const codeOf = Object.fromEntries(geo.features.map(f => [f.properties.name, f.properties.code]));
+  const obOf = Object.fromEntries(hg.features.map(f => [f.properties.c, f.properties.o]));
+  assert.equal(hg.features.length, 1769);
+  for (const f of hg.features) {
+    assert.match(f.properties.c, /^UA\d{7}$/);
+    assert.ok(f.properties.n, f.properties.c);
+    assert.ok(Object.values(codeOf).includes(f.properties.o), f.properties.o);
+  }
+  const codes = SL.locate(items, hg.features);
+  items.forEach((it, i) => {
+    assert.ok(codes[i], `поза громадами: ${it.school}`);
+    assert.equal(obOf[codes[i]], codeOf[it.oblast], `${it.school}: громада ${codes[i]} не в області ${it.oblast}`);
+  });
+  // Точка в щілині між громадами джерела дістається найближчій; море — нікому.
+  assert.deepEqual(SL.locate([{ lat: 50.306464, lon: 28.603922 }, { lat: 46.0, lon: 36.5 }, { lat: 50.45, lon: 30.52 }], hg.features),
+    ['UA1804019', null, 'UA8000000']);
+});
+
 test('fundingGroup / fundingLabel', () => {
   assert.equal(SL.fundingGroup('Субвенція23/24'), 'Субвенція');
   assert.equal(SL.fundingGroup('Дотація'), 'Дотація');

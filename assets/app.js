@@ -12,7 +12,9 @@
     items: [], filtered: [], filters: SL.emptyFilters(), metric: 'count', sel: null,
     sort: { key: 'allocated', dir: -1 }, years: [], oblasts: []
   };
-  var map, oblastLayer, pointsLayer, tiles, uaBounds, markers = [], oblastBounds = {};
+  var map, tiles, uaBounds, markers = [], oblastBounds = {};
+  var oblastFill = null, oblastLines = null, hromadaLayer = null, cluster = null, clusterKey = null, hover = null;
+  var hromadaOf = [], hromadaInfo = {}, hromadasByOblast = {}, oblastName = {};
   var lastOblastFit = null;
 
   // ---------- дрібні помічники ----------
@@ -113,6 +115,10 @@
     initMap(geo);
     render({ fit: true });
     if (state.sel !== null) focusPoint(state.items[state.sel], false);
+    fetch('data/hromadas.json')
+      .then(function (r) { if (!r.ok) throw new Error('hromadas.json: ' + r.status); return r.json(); })
+      .then(addHromadas)
+      .catch(function () { /* без меж громад карта лишається з областями */ });
 
     window.addEventListener('hashchange', function () {
       var cur = SL.toHash(state.filters, { m: state.metric === 'count' ? '' : state.metric, s: state.sel === null ? '' : state.sel });
@@ -243,57 +249,99 @@
   }
 
   // ---------- карта ----------
+  // Шари знизу вгору: заливка областей (лише доки вантажаться громади) → громади (canvas) →
+  // лінії областей → точки й групи точок (markercluster). Натискання на область чи громаду лише
+  // наближує карту: фільтр області ставиться тільки в полі «Область».
+  var STREET_Z = 10;       // від цього масштабу — підложка з вулицями, межі лише лініями
+  var uaFitZoom = 6;       // масштаб, за якого вміщується вся Україна (рахується від розміру карти)
+
   function initMap(geo) {
     map = L.map('map', { zoomSnap: 0.25, zoomDelta: 0.5, minZoom: 4, maxZoom: 17, wheelPxPerZoomLevel: 90 });
     map.attributionControl.setPrefix(false);
-    map.createPane('oblasts').style.zIndex = 350;
-    map.createPane('points').style.zIndex = 450;
+    map.createPane('land').style.zIndex = 340;
+    map.createPane('borders').style.zIndex = 360;
+    map.getPane('borders').style.pointerEvents = 'none';
 
-    oblastLayer = L.geoJSON(geo, {
-      pane: 'oblasts',
-      style: function (f) { return oblastStyle(f.properties.name, false); },
+    geo.features.forEach(function (f) { oblastName[f.properties.code] = f.properties.name; });
+
+    oblastFill = L.geoJSON(geo, {
+      pane: 'land',
+      style: function (f) { return landStyle(f.properties.name); },
       onEachFeature: function (f, layer) {
-        var name = f.properties.name;
-        oblastBounds[name] = layer.getBounds();
-        layer.bindTooltip(function () { return oblastTip(name); }, { sticky: true, className: 'pt-tip', direction: 'top', offset: [0, -8] });
-        layer.on('mouseover', function () { if (map.getZoom() < 9) layer.setStyle({ fillColor: css('--land-hover') }); });
-        layer.on('mouseout', function () { layer.setStyle(oblastStyle(name, false)); });
-        layer.on('click', function () {
-          if (map.getZoom() >= 9 || state.oblasts.indexOf(name) < 0) return;
-          state.filters.oblast = state.filters.oblast === name ? '' : name;
-          render({ fit: true });
-        });
+        var t = { oblast: f.properties.name };
+        layer.on('mouseover mousemove', function (e) { hoverAt(t, e); });
+        layer.on('mouseout', hoverOut);
+        layer.on('click', function () { if (!zoomed()) zoomToArea(t); });
       }
     }).addTo(map);
-    uaBounds = oblastLayer.getBounds();
+    oblastLines = L.geoJSON(geo, { pane: 'borders', interactive: false, style: function (f) { return borderStyle(f.properties.name); } }).addTo(map);
+    oblastLines.eachLayer(function (l) { oblastBounds[l.feature.properties.name] = l.getBounds(); });
+    uaBounds = oblastLines.getBounds();
     map.setMaxBounds(uaBounds.pad(0.35));
     fitMinZoom();
     map.fitBounds(uaBounds, { padding: [12, 12] });
     map.on('resize', fitMinZoom);
 
-    pointsLayer = L.layerGroup().addTo(map);
+    cluster = L.markerClusterGroup({
+      maxClusterRadius: function (z) { return z >= 11 ? 24 : z >= 8 ? 40 : z >= 5.5 ? 46 : 72; },
+      showCoverageOnHover: false, spiderfyOnMaxZoom: true, zoomToBoundsOnClick: true,
+      animate: !reduceMotion, spiderfyDistanceMultiplier: 1.5,
+      spiderLegPolylineOptions: { weight: 1.5, color: css('--ink-2'), opacity: 0.7 },
+      iconCreateFunction: clusterIcon
+    }).addTo(map);
+    cluster.on('clustermouseover', function (e) { var oe = e.originalEvent; if (oe) showTip(clusterTip(e.layer), oe.clientX, oe.clientY); });
+    cluster.on('clustermouseout clusterclick', hideTip);
+
     markers = state.items.map(function (it) {
-      var m = L.circleMarker([it.lat, it.lon], { pane: 'points', radius: SL.radius(it.capacity), weight: 1.5, fillOpacity: 0.92, opacity: 1 });
+      var m = L.marker([it.lat, it.lon], { icon: pointIcon(it, false), zIndexOffset: baseZ(it), keyboard: false, riseOnHover: true });
+      m.it = it;
       m.bindTooltip(function () { return pointTip(it); }, { className: 'pt-tip', direction: 'top', offset: [0, -SL.radius(it.capacity) - 2] });
       m.on('click', function () { select(it.n, false); });
       return m;
     });
 
     setTiles();
-    map.on('zoomend', function () { setTiles(); oblastLayer.setStyle(function (f) { return oblastStyle(f.properties.name, false); }); });
+    map.on('zoomstart movestart', hoverOut);
+    map.on('zoomend', function () { setTiles(); restyleLand(); });
     renderMapLegend();
+  }
+
+  // Межі громад вантажаться після першого показу карти: файл великий, а сторінка не мусить на нього чекати.
+  function addHromadas(hg) {
+    hromadaOf = SL.locate(state.items, hg.features);
+    hromadaLayer = L.geoJSON(hg, {
+      renderer: L.canvas({ pane: 'land', padding: 0.3 }),
+      attribution: 'Межі громад: <a href="https://data.humdata.org/dataset/cod-ab-ukr">OCHA, HDX</a>',
+      style: function (f) { return hromadaStyle(f.properties); },
+      onEachFeature: function (f, layer) {
+        var p = f.properties, ob = oblastName[p.o];
+        hromadaInfo[p.c] = { name: p.n, oblast: ob, layer: layer };
+        (hromadasByOblast[ob] = hromadasByOblast[ob] || []).push(layer);
+        var target = function () { return hromadaMode() ? { hromada: p.c, oblast: ob } : { oblast: ob }; };
+        layer.on('mouseover mousemove', function (e) { hoverAt(target(), e); });
+        layer.on('mouseout', hoverOut);
+        layer.on('click', function () { if (!zoomed()) zoomToArea(target()); });
+      }
+    }).addTo(map);
+    hoverOut();
+    map.removeLayer(oblastFill);
+    oblastFill = null;
   }
 
   // На вузькому екрані вся Україна вміщується лише дрібніше за масштаб 5.
   function fitMinZoom() {
-    map.setMinZoom(Math.min(5, Math.floor(map.getBoundsZoom(uaBounds, false, L.point(24, 24)) * 4) / 4));
+    uaFitZoom = map.getBoundsZoom(uaBounds, false, L.point(24, 24));
+    map.setMinZoom(Math.min(5, Math.floor(uaFitZoom * 4) / 4));
   }
+  function zoomed() { return map.getZoom() >= STREET_Z; }
+  // Дрібніше — наводиться й наближується вся область, ближче — окрема громада.
+  function hromadaMode() { return !!hromadaLayer && map.getZoom() >= uaFitZoom + 1; }
 
   // Підложка з вулицями (OpenStreetMap) — лише від масштабу міста; на рівні країни карта складається
-  // з наших меж областей. Кольори плиток приглушує CSS (.tiles-osm), у темній темі — інвертує.
+  // з наших меж. Кольори плиток приглушує CSS (.tiles-osm), у темній темі — інвертує.
   function setTiles() {
     if (!map) return;
-    var want = map.getZoom() >= 10;
+    var want = zoomed();
     if (tiles && !want) { map.removeLayer(tiles); tiles = null; }
     if (want && !tiles) {
       tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -303,28 +351,129 @@
     }
   }
 
-  function oblastStyle(name, hover) {
-    var zoomed = map && map.getZoom() >= 10;
+  // ---------- стилі меж ----------
+  function landFill(ob, hovered) {
     var sel = state.filters.oblast;
-    var fill = sel && sel !== name ? css('--land-dim') : css('--land');
+    return hovered ? css('--land-hover') : (sel && sel !== ob ? css('--land-dim') : css('--land'));
+  }
+  function isHovered(p) { return !!hover && (hover.hromada ? hover.hromada === p.c : hover.oblast === oblastName[p.o]); }
+  function landStyle(ob) {
+    return { fillColor: landFill(ob, !!hover && hover.oblast === ob), fillOpacity: zoomed() ? 0 : 1, stroke: false };
+  }
+  function hromadaStyle(p) {
+    var z = zoomed(), near = hromadaMode();
     return {
-      fillColor: hover ? css('--land-hover') : fill,
-      fillOpacity: zoomed ? 0 : 1,
-      color: zoomed ? css('--ink-2') : css('--land-line'),
-      weight: zoomed ? 1.2 : (sel === name ? 2 : 1),
-      opacity: zoomed ? 0.5 : 1
+      fillColor: landFill(oblastName[p.o], isHovered(p)), fillOpacity: z ? 0 : 1,
+      color: z ? css('--ink-2') : css('--land-line'), weight: near || z ? 0.8 : 0.5, opacity: z ? 0.3 : (near ? 0.9 : 0.6)
     };
   }
+  function borderStyle(ob) {
+    var z = zoomed(), sel = state.filters.oblast === ob;
+    return { fill: false, color: sel ? css('--ink-2') : css('--oblast-line'), weight: sel ? 2 : 1.3, opacity: z ? 0.8 : 1 };
+  }
+  function restyleLand() {
+    if (hromadaLayer) hromadaLayer.setStyle(function (f) { return hromadaStyle(f.properties); });
+    if (oblastFill) oblastFill.setStyle(function (f) { return landStyle(f.properties.name); });
+    oblastLines.setStyle(function (f) { return borderStyle(f.properties.name); });
+  }
 
-  function oblastTip(name) {
-    var rows = SL.applyFilters(state.items, state.filters, 'oblast').filter(function (it) { return it.oblast === name; });
-    var t = SL.summarize(rows);
-    var box = h('div', null, [h('b', { text: oblastTitle(name) })]);
-    if (!rows.length) box.appendChild(h('span', { text: state.oblasts.indexOf(name) < 0 ? 'Проєктів у базі немає' : 'Немає проєктів за фільтрами' }));
-    else {
-      box.appendChild(h('span', { text: SL.fmtMetric(t.count, 'count') + ', ' + SL.fmtMoney(t.allocated) + ' виділено' }));
-      if (map.getZoom() < 9) box.appendChild(h('div', { style: 'margin-top:4px;color:var(--ink-2)', text: state.filters.oblast === name ? 'Натисніть, щоб повернутися до всієї країни' : 'Натисніть, щоб показати лише цю область' }));
+  // ---------- наведення й натискання на області та громади ----------
+  var hoverTip = null;
+  function hoverAt(t, e) {
+    if (zoomed()) { hoverOut(); return; }
+    if (!hover || hover.oblast !== t.oblast || hover.hromada !== t.hromada) {
+      var old = hover;
+      hover = t;
+      restyleArea(old);
+      restyleArea(t);
+      hoverTip = areaTip(t);
     }
+    var oe = e && e.originalEvent;
+    if (oe && hoverTip) showTip(hoverTip, oe.clientX, oe.clientY);
+  }
+  function hoverOut() {
+    var old = hover;
+    hover = null; hoverTip = null;
+    if (old) restyleArea(old);
+    hideTip();
+  }
+  function restyleArea(t) {
+    if (!t) return;
+    if (hromadaLayer) {
+      var ls = t.hromada ? [hromadaInfo[t.hromada].layer] : (hromadasByOblast[t.oblast] || []);
+      ls.forEach(function (l) { l.setStyle(hromadaStyle(l.feature.properties)); });
+    } else if (oblastFill) {
+      oblastFill.eachLayer(function (l) { if (l.feature.properties.name === t.oblast) l.setStyle(landStyle(t.oblast)); });
+    }
+  }
+  function zoomToArea(t) {
+    hoverOut();
+    var b = t.hromada ? hromadaInfo[t.hromada].layer.getBounds() : oblastBounds[t.oblast];
+    if (b) map.fitBounds(b, { padding: [24, 24], maxZoom: t.hromada ? 12 : 11, animate: !reduceMotion });
+  }
+  function hromadaTitle(name) { return /^(Київ|Севастополь)$/.test(name) ? 'м. ' + name : name + ' громада'; }
+
+  function areaTip(t) {
+    var all = state.items, rows = SL.applyFilters(state.items, state.filters, 'oblast'), title, sub = null;
+    var inArea = t.hromada
+      ? function (it) { return hromadaOf[it.n] === t.hromada; }
+      : function (it) { return it.oblast === t.oblast; };
+    if (t.hromada) {
+      title = hromadaTitle(hromadaInfo[t.hromada].name);
+      if (t.oblast !== 'Київ' && t.oblast !== 'Севастополь') sub = oblastTitle(t.oblast);
+    } else title = oblastTitle(t.oblast);
+    rows = rows.filter(inArea);
+    var box = h('div', null, [h('div', { 'class': 't-title', text: title })]);
+    if (sub) box.appendChild(h('div', { 'class': 't-sub', text: sub }));
+    if (!rows.length) box.appendChild(h('div', { text: all.some(inArea) ? 'Немає проєктів за фільтрами' : 'Проєктів у базі немає' }));
+    else {
+      var s = SL.summarize(rows);
+      box.appendChild(h('div', { text: SL.fmtMetric(s.count, 'count') + ', ' + SL.fmtMoney(s.allocated) + ' виділено' }));
+    }
+    box.appendChild(h('div', { 'class': 't-hint', text: 'Натисніть, щоб наблизити' }));
+    return box;
+  }
+
+  // ---------- точки й групи точок ----------
+  function baseZ(it) { return -Math.round(it.capacity || 0); } // великі точки — під малими
+  function pointIcon(it, on) {
+    var d = Math.round(SL.radius(it.capacity) * 2) + 3;
+    return L.divIcon({ className: 'pt' + (on ? ' on' : ''), iconSize: [d, d], html: '<span style="background:var(' + TYPE_VAR[it.type] + ')"></span>' });
+  }
+
+  // Кільце групи: частки типів у фіксованому порядку з проміжком 2 px, у центрі — кількість проєктів.
+  function donutSVG(byType, n, d, ringSel) {
+    var R = d / 2, rr = R - 5, C = 2 * Math.PI * rr, off = 0, segs = '';
+    var kinds = SL.TYPES.filter(function (t) { return byType[t]; });
+    kinds.forEach(function (t) {
+      var len = C * byType[t] / n, vis = Math.max(len - (kinds.length > 1 ? 2 : 0), 0.8);
+      segs += '<circle cx="' + R + '" cy="' + R + '" r="' + rr + '" fill="none" stroke-width="6" style="stroke:var(' + TYPE_VAR[t] + ')"' +
+        ' stroke-dasharray="' + vis.toFixed(2) + ' ' + (C - vis).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '"' +
+        ' transform="rotate(-90 ' + R + ' ' + R + ')"/>';
+      off += len;
+    });
+    return '<svg width="' + d + '" height="' + d + '" viewBox="0 0 ' + d + ' ' + d + '" aria-hidden="true">' +
+      '<circle class="cl-bg" cx="' + R + '" cy="' + R + '" r="' + (R - 1) + '"' + (ringSel ? ' style="stroke:var(--sel);stroke-width:2.5"' : '') + '/>' +
+      segs + '<text class="cl-n" x="' + R + '" y="' + R + '">' + n + '</text></svg>';
+  }
+  function clusterIcon(c) {
+    var ms = c.getAllChildMarkers(), by = {}, sel = false;
+    ms.forEach(function (m) { by[m.it.type] = (by[m.it.type] || 0) + 1; if (m.it.n === state.sel) sel = true; });
+    var small = map.getSize().x < 520; // на телефоні карта вузька — значки менші
+    var d = Math.round(small ? Math.min(38, 20 + 5.5 * Math.log2(ms.length)) : Math.min(50, 24 + 7 * Math.log2(ms.length)));
+    return L.divIcon({ className: 'cl', iconSize: [d, d], html: donutSVG(by, ms.length, d, sel) });
+  }
+  function clusterTip(c) {
+    var ms = c.getAllChildMarkers(), by = {}, alloc = 0;
+    ms.forEach(function (m) { by[m.it.type] = (by[m.it.type] || 0) + 1; alloc += m.it.allocated || 0; });
+    var box = h('div', null, [h('div', { 'class': 't-title', text: SL.fmtMetric(ms.length, 'count') + ' поруч' })]);
+    SL.TYPES.forEach(function (t) {
+      if (!by[t]) return;
+      var k = h('span', { 'class': 'k' }, [h('i', { style: 'background:' + typeColor(t) }), SL.TYPE_LABEL[t]]);
+      box.appendChild(h('div', { 'class': 't-row' }, [k, h('b', { text: SL.fmtInt(by[t]) })]));
+    });
+    box.appendChild(h('div', { 'class': 't-row t-total' }, [h('span', { 'class': 'k', text: 'Виділено' }), h('b', { text: SL.fmtMoney(alloc) })]));
+    box.appendChild(h('div', { 'class': 't-hint', text: 'Натисніть, щоб наблизити' }));
     return box;
   }
 
@@ -337,27 +486,37 @@
   }
 
   function renderMap(fit) {
-    oblastLayer.setStyle(function (f) { return oblastStyle(f.properties.name, false); });
-    pointsLayer.clearLayers();
-    var ring = css('--ring'), selColor = css('--sel');
-    // Великі точки — знизу, малі — зверху, обрана — над усіма.
-    var list = state.filtered.slice().sort(function (a, b) { return (b.capacity || 0) - (a.capacity || 0); });
-    list.forEach(function (it) {
-      var m = markers[it.n], on = it.n === state.sel;
-      m.setStyle({ fillColor: typeColor(it.type), color: on ? selColor : ring, weight: on ? 3 : 1.5 });
-      pointsLayer.addLayer(m);
-    });
-    if (state.sel !== null) markers[state.sel].bringToFront();
+    restyleLand();
+    // Групи перебудовуються лише тоді, коли змінився набір точок: вибір проєкту не має згортати
+    // розгорнуту групу, у якій його щойно натиснули.
+    var key = state.filtered.map(function (it) { return it.n; }).join(',');
+    if (key !== clusterKey) {
+      cluster.clearLayers();
+      cluster.addLayers(state.filtered.map(function (it) { return markers[it.n]; }));
+      clusterKey = key;
+    }
+    paintSelection();
     $('map-empty').hidden = state.filtered.length > 0;
 
     if (fit) {
-      var key = state.filters.oblast || '';
-      if (key !== lastOblastFit || !state.filters.oblast) {
+      var fk = state.filters.oblast || '';
+      if (fk !== lastOblastFit || !state.filters.oblast) {
         var b = state.filters.oblast && oblastBounds[state.filters.oblast] ? oblastBounds[state.filters.oblast] : uaBounds;
         map.fitBounds(b, { padding: [24, 24], animate: !reduceMotion });
-        lastOblastFit = key;
+        lastOblastFit = fk;
       }
     }
+  }
+
+  var shownSel = null;
+  function paintSelection() {
+    if (shownSel === state.sel) return;
+    var changed = [];
+    if (shownSel !== null) { var a = markers[shownSel]; a.setIcon(pointIcon(a.it, false)); a.setZIndexOffset(baseZ(a.it)); changed.push(a); }
+    if (state.sel !== null) { var b = markers[state.sel]; b.setIcon(pointIcon(b.it, true)); b.setZIndexOffset(100000); changed.push(b); }
+    shownSel = state.sel;
+    changed = changed.filter(function (m) { return cluster.hasLayer(m); });
+    if (changed.length) cluster.refreshClusters(changed);
   }
 
   function renderMapLegend() {
@@ -372,6 +531,10 @@
     });
     box.appendChild(sizes);
     box.appendChild(h('div', { 'class': 'cap', text: 'Розмір точки показує кількість місць' }));
+    var sample = h('span', { 'class': 'cl-sample' });
+    var by = {}; by[SL.TYPES[0]] = 2; by[SL.TYPES[1]] = 2; by[SL.TYPES[2]] = 1;
+    sample.innerHTML = donutSVG(by, 5, 30, false); // стала розмітка без даних
+    box.appendChild(h('div', { 'class': 'clus' }, [sample, h('span', { text: 'Кілька проєктів поруч: число — скільки їх, колір — частки типів. Натисніть, щоб наблизити.' })]));
     paintLegendDots();
   }
   function paintLegendDots() {
@@ -380,10 +543,12 @@
     });
   }
 
+  // Наближує до точки й, якщо вона ще в групі, розгортає групу.
   function focusPoint(it, animate) {
-    var z = Math.max(map.getZoom(), 12);
-    if (animate && !reduceMotion) map.flyTo([it.lat, it.lon], z, { duration: 0.8 });
-    else map.setView([it.lat, it.lon], z);
+    var m = markers[it.n], z = Math.max(map.getZoom(), 12);
+    var reveal = function () { if (cluster.hasLayer(m) && cluster.getVisibleParent(m) !== m) cluster.zoomToShowLayer(m); };
+    if (animate && !reduceMotion) { map.once('moveend', reveal); map.flyTo([it.lat, it.lon], z, { duration: 0.8 }); }
+    else { map.setView([it.lat, it.lon], z, { animate: false }); setTimeout(reveal, 0); }
   }
 
   // ---------- вибір проєкту ----------
