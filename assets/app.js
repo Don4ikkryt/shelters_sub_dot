@@ -93,7 +93,6 @@
 
   function init(data, geo) {
     state.items = data.items.map(function (it, n) { it.n = n; return it; });
-    $('updated').textContent = data.updated;
 
     var obl = {}, yrs = {};
     state.items.forEach(function (it) { obl[it.oblast] = 1; yrs[it.year] = 1; });

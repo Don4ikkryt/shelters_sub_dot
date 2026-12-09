@@ -64,7 +64,7 @@ a { color: inherit; text-underline-offset: 2px; }
 .skip { position: absolute; left: 12px; top: -40px; background: var(--surface); padding: 8px 12px; border-radius: var(--r-sm); z-index: 2000; }
 .skip:focus { top: 12px; }
 
-.masthead, .filters, .stage, .charts, .list, .foot { max-width: 1440px; margin-left: auto; margin-right: auto; padding-left: 28px; padding-right: 28px; }
+.masthead, .filters, .stage, .charts, .list { max-width: 1440px; margin-left: auto; margin-right: auto; padding-left: 28px; padding-right: 28px; }
 
 /* ---------- заголовок ---------- */
 .masthead { padding-top: 36px; padding-bottom: 20px; }
@@ -193,7 +193,7 @@ h2 { font: 700 26px/1.15 var(--display); margin: 0; letter-spacing: -0.01em; }
 .plot .row.dim .lab { fill: var(--ink-2); }
 
 /* ---------- перелік ---------- */
-.list { padding-top: 40px; }
+.list { padding-top: 40px; padding-bottom: 48px; }
 .list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 12px; }
 .list-head .count { margin: 0; color: var(--ink-2); font-size: 14px; flex: 1; }
 .csv { font: inherit; font-size: 14px; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); cursor: pointer; }
@@ -234,9 +234,6 @@ td.school { min-width: 280px; max-width: 460px; }
 .pt-tip span { color: var(--ink-2); }
 
 /* ---------- підвал ---------- */
-.foot { padding-top: 40px; padding-bottom: 48px; color: var(--ink-2); font-size: 13.5px; }
-.foot p { max-width: 90ch; margin: 0 0 8px; }
-
 /* ---------- вузькі екрани ---------- */
 @media (max-width: 1080px) {
   .stage { grid-template-columns: 1fr; }
@@ -245,7 +242,7 @@ td.school { min-width: 280px; max-width: 460px; }
   .charts-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
-  .masthead, .filters, .stage, .charts, .list, .foot { padding-left: 16px; padding-right: 16px; }
+  .masthead, .filters, .stage, .charts, .list { padding-left: 16px; padding-right: 16px; }
   .panel { grid-template-columns: 1fr; }
   .detail { min-height: 0; flex: none; }
   .fld, .fld select, .fld input, .fld.search input { width: 100%; min-width: 0; }
