@@ -1,0 +1,261 @@
+/* Карта профінансованих укриттів. Шрифт Fixel (MacPaw, OFL) лежить у fonts/. */
+@font-face { font-family: "Fixel Text"; src: url("../fonts/FixelText-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Fixel Text"; src: url("../fonts/FixelText-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Fixel Text"; src: url("../fonts/FixelText-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Fixel Display"; src: url("../fonts/FixelDisplay-SemiBold.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Fixel Display"; src: url("../fonts/FixelDisplay-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+:root {
+  color-scheme: light;
+  --plane: #edf0f3;
+  --surface: #ffffff;
+  --ink: #14212e;
+  --ink-2: #56626e;
+  --hair: #dce1e6;
+  --axis: #b9c1c9;
+  --land: #d6dde4;
+  --land-hover: #c8d1da;
+  --land-dim: #e6eaee;
+  --land-line: #ffffff;
+  --focus: #1757ac;
+  --t1: #257de0;  /* Кап.ремонт та реконструкція ПРУ */
+  --t2: #f47230;  /* Найпростіше укриття */
+  --t3: #00b894;  /* Нове будівництво ПРУ */
+  --ring: #ffffff;
+  --sel: #14212e;
+  --body: "Fixel Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display: "Fixel Display", "Fixel Text", system-ui, sans-serif;
+  --r-sm: 6px;
+  --r-lg: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --plane: #10171e;
+    --surface: #18222c;
+    --ink: #e8edf2;
+    --ink-2: #9aa6b2;
+    --hair: #2a3642;
+    --axis: #45525f;
+    --land: #263340;
+    --land-hover: #314150;
+    --land-dim: #1d2833;
+    --land-line: #10171e;
+    --focus: #84b9f3;
+    --t1: #338ced;
+    --t2: #e76624;
+    --t3: #00a888;
+    --ring: #18222c;
+    --sel: #e8edf2;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--plane);
+  color: var(--ink);
+  font: 400 15px/1.5 var(--body);
+}
+a { color: inherit; text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; left: 12px; top: -40px; background: var(--surface); padding: 8px 12px; border-radius: var(--r-sm); z-index: 2000; }
+.skip:focus { top: 12px; }
+
+.masthead, .filters, .stage, .charts, .list, .foot { max-width: 1440px; margin-left: auto; margin-right: auto; padding-left: 28px; padding-right: 28px; }
+
+/* ---------- заголовок ---------- */
+.masthead { padding-top: 36px; padding-bottom: 20px; }
+.masthead h1 {
+  font: 700 clamp(28px, 3.6vw, 46px)/1.06 var(--display);
+  letter-spacing: -0.015em;
+  max-width: 20ch;
+  margin: 0 0 14px;
+  text-wrap: balance;
+}
+.lede { margin: 0; max-width: 68ch; color: var(--ink-2); font-size: 17px; line-height: 1.5; }
+
+/* ---------- фільтри: один ряд над усім, що вони звужують ---------- */
+.filters {
+  display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end;
+  padding-top: 8px; padding-bottom: 18px;
+}
+.fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.fld > span, .fld > legend { font-size: 13px; color: var(--ink-2); padding: 0; }
+.fld select, .fld input {
+  font: inherit; font-size: 14px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--hair); border-radius: var(--r-sm);
+  height: 36px; padding: 0 10px; min-width: 150px;
+}
+.fld select { padding-right: 28px; }
+.fld.search input { min-width: 220px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  font: inherit; font-size: 14px; color: var(--ink); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 36px; padding: 0 12px 0 10px;
+  background: var(--surface); border: 1px solid var(--hair); border-radius: 18px;
+}
+.chip .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.chip[aria-pressed="false"] { color: var(--ink-2); background: transparent; }
+.chip[aria-pressed="false"] .dot { background: transparent !important; box-shadow: inset 0 0 0 1.5px var(--axis); }
+.reset {
+  font: inherit; font-size: 14px; height: 36px; padding: 0 12px; cursor: pointer;
+  background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px;
+}
+.reset:disabled { color: var(--ink-2); text-decoration: none; cursor: default; opacity: .6; }
+
+/* ---------- карта + панель ---------- */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: stretch; }
+.map-wrap { position: relative; min-height: 560px; height: 72vh; max-height: 820px; border-radius: var(--r-lg); overflow: hidden; background: var(--surface); }
+#map { position: absolute; inset: 0; background: var(--surface); font-family: var(--body); }
+.leaflet-container { font: inherit; }
+.tiles-osm { filter: grayscale(1) contrast(.88) brightness(1.06); }
+@media (prefers-color-scheme: dark) { .tiles-osm { filter: grayscale(1) invert(1) contrast(.82) brightness(.9); } }
+.leaflet-control-attribution { font-size: 11px; background: color-mix(in srgb, var(--surface) 85%, transparent) !important; color: var(--ink-2); }
+.leaflet-control-attribution a { color: var(--ink-2); }
+.leaflet-bar a, .leaflet-bar a:hover { background: var(--surface); color: var(--ink); border-bottom-color: var(--hair); }
+.leaflet-bar { border: 1px solid var(--hair) !important; box-shadow: none !important; }
+.leaflet-interactive:focus { outline: none; }
+.map-empty {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 500; margin: 0;
+  background: var(--surface); padding: 12px 16px; border-radius: var(--r-sm); border: 1px solid var(--hair); max-width: 300px; text-align: center;
+}
+
+.map-legend {
+  position: absolute; left: 12px; bottom: 12px; z-index: 450;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--hair); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.35;
+  display: grid; gap: 6px;
+}
+.map-legend .row { display: flex; align-items: center; gap: 8px; }
+.map-legend .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.map-legend .sizes { display: flex; align-items: flex-end; gap: 10px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.map-legend .sizes figure { margin: 0; display: grid; justify-items: center; gap: 2px; color: var(--ink-2); font-size: 12px; }
+.map-legend .sizes i { display: block; border-radius: 50%; border: 1.5px solid var(--ink-2); }
+.map-legend .cap { color: var(--ink-2); font-size: 12px; }
+
+.panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.totals, .detail { background: var(--surface); border-radius: var(--r-lg); padding: 20px 22px; }
+.scope { margin: 0 0 10px; font-size: 14px; color: var(--ink-2); }
+.hero { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.hero-num { font: 700 52px/1 var(--display); letter-spacing: -0.02em; }
+.hero-num .unit { font-size: 22px; font-weight: 600; letter-spacing: 0; }
+.hero-label { font-size: 14px; color: var(--ink-2); }
+.hero-sub { margin: 10px 0 0; font-size: 14px; }
+.tiles { margin: 18px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px; border-top: 1px solid var(--hair); padding-top: 16px; }
+.tiles div { min-width: 0; }
+.tiles dt { font-size: 13px; color: var(--ink-2); }
+.tiles dd { margin: 2px 0 0; font: 600 22px/1.15 var(--display); }
+.tiles dd .unit { font-size: 15px; font-weight: 600; }
+
+.detail { flex: 1; min-height: 160px; }
+.detail .hint { margin: 0; color: var(--ink-2); font-size: 14px; }
+.detail h3 { font: 600 19px/1.25 var(--display); margin: 0 0 6px; }
+.detail .where { margin: 0 0 12px; color: var(--ink-2); font-size: 14px; }
+.detail .proj { margin: 0 0 14px; font-size: 13.5px; line-height: 1.45; }
+.detail .badge { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; margin-bottom: 12px; }
+.detail .badge .dot { width: 10px; height: 10px; border-radius: 50%; }
+.detail dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+.detail dt { color: var(--ink-2); }
+.detail dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.detail .approx { margin: 12px 0 0; font-size: 13px; color: var(--ink-2); }
+.detail .close { float: right; margin: -6px -8px 0 8px; font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0; cursor: pointer; padding: 6px 8px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- діаграми ---------- */
+.charts { padding-top: 40px; }
+.charts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+h2 { font: 700 26px/1.15 var(--display); margin: 0; letter-spacing: -0.01em; }
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--hair); border-radius: 20px; padding: 3px; }
+.seg button { font: inherit; font-size: 14px; border: 0; background: none; color: var(--ink-2); padding: 6px 14px; border-radius: 16px; cursor: pointer; }
+.seg button[aria-checked="true"] { background: var(--ink); color: var(--surface); }
+.charts-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+.chart { margin: 0; background: var(--surface); border-radius: var(--r-lg); padding: 18px 20px 14px; min-width: 0; }
+.chart figcaption { margin-bottom: 8px; }
+.chart h3 { font: 600 17px/1.3 var(--display); margin: 0; }
+.chart .note { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.plot text { font-family: var(--body); fill: var(--ink-2); font-size: 12px; }
+.plot .val { fill: var(--ink); font-weight: 600; }
+.plot .lab { fill: var(--ink); font-size: 13px; }
+.plot .grid { stroke: var(--hair); stroke-width: 1; shape-rendering: crispEdges; }
+.plot .base { stroke: var(--axis); stroke-width: 1; shape-rendering: crispEdges; }
+.plot .band { fill: transparent; cursor: pointer; }
+.plot .row:hover .band, .plot .row:focus .band, .plot .row.on .band { fill: var(--plane); }
+.plot .row:focus { outline: none; }
+.plot .row:focus-visible .band { stroke: var(--focus); stroke-width: 2; }
+.plot .row.dim .seg-r { opacity: .35; }
+.plot .row.dim .lab { fill: var(--ink-2); }
+
+/* ---------- перелік ---------- */
+.list { padding-top: 40px; }
+.list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 12px; }
+.list-head .count { margin: 0; color: var(--ink-2); font-size: 14px; flex: 1; }
+.csv { font: inherit; font-size: 14px; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); cursor: pointer; }
+.table-wrap { background: var(--surface); border-radius: var(--r-lg); overflow: auto; max-height: 720px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-weight: 500; color: var(--ink-2); border-bottom: 1px solid var(--hair); padding: 0; white-space: nowrap; }
+thead th button { font: inherit; color: inherit; background: none; border: 0; padding: 12px 14px; cursor: pointer; width: 100%; text-align: inherit; }
+thead th[aria-sort] button { color: var(--ink); }
+thead th[aria-sort="ascending"] button::after { content: " ↑"; }
+thead th[aria-sort="descending"] button::after { content: " ↓"; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody td { padding: 10px 14px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+tbody tr { cursor: pointer; }
+tbody tr:hover td { background: var(--plane); }
+tbody tr[aria-selected="true"] td { background: color-mix(in srgb, var(--t1) 12%, var(--surface)); }
+tbody tr:focus { outline: none; }
+tbody tr:focus-visible td { box-shadow: inset 0 2px 0 var(--focus), inset 0 -2px 0 var(--focus); }
+td .sub { display: block; color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+td .tdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+td.school { min-width: 280px; max-width: 460px; }
+.empty-row td { text-align: center; color: var(--ink-2); padding: 28px; cursor: default; }
+
+/* ---------- підказка ---------- */
+.tip {
+  position: fixed; z-index: 3000; pointer-events: none; max-width: 300px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--hair); border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(10, 20, 30, .14); padding: 10px 12px; font-size: 13px; line-height: 1.4;
+}
+.tip .t-title { font-weight: 600; margin-bottom: 6px; }
+.tip .t-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.tip .t-row .k { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); }
+.tip .t-row .k i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+.tip .t-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .t-total { border-top: 1px solid var(--hair); margin-top: 6px; padding-top: 6px; }
+.leaflet-tooltip.pt-tip { background: var(--surface); color: var(--ink); border: 1px solid var(--hair); border-radius: 10px; box-shadow: 0 6px 24px rgba(10, 20, 30, .14); padding: 8px 10px; font: 13px/1.4 var(--body); white-space: normal; width: max-content; max-width: 280px; }
+.leaflet-tooltip.pt-tip::before { display: none; }
+.pt-tip b { font-weight: 600; display: block; margin-bottom: 2px; }
+.pt-tip span { color: var(--ink-2); }
+
+/* ---------- підвал ---------- */
+.foot { padding-top: 40px; padding-bottom: 48px; color: var(--ink-2); font-size: 13.5px; }
+.foot p { max-width: 90ch; margin: 0 0 8px; }
+
+/* ---------- вузькі екрани ---------- */
+@media (max-width: 1080px) {
+  .stage { grid-template-columns: 1fr; }
+  .map-wrap { height: 62vh; min-height: 420px; }
+  .panel { display: grid; grid-template-columns: 1fr 1fr; }
+  .charts-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .masthead, .filters, .stage, .charts, .list, .foot { padding-left: 16px; padding-right: 16px; }
+  .panel { grid-template-columns: 1fr; }
+  .detail { min-height: 0; flex: none; }
+  .fld, .fld select, .fld input, .fld.search input { width: 100%; min-width: 0; }
+  .filters .fld { flex: 1 1 calc(50% - 8px); }
+  .filters .fld.types, .filters .fld.search { flex-basis: 100%; }
+  .hero-num { font-size: 44px; }
+  .map-wrap { height: auto; min-height: 0; max-height: none; }
+  #map { position: relative; inset: auto; height: max(360px, 92vw); }
+  .map-legend { position: static; margin: 0; border: 0; border-top: 1px solid var(--hair); border-radius: 0; font-size: 12px; padding: 10px 14px; grid-template-columns: 1fr 1fr; }
+  .map-legend .sizes, .map-legend .cap { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+@media (forced-colors: active) { .chip .dot, .map-legend .dot, .legend i, td .tdot { forced-color-adjust: none; } }

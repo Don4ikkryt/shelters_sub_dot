@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Укриття в закладах освіти: карта профінансованих проєктів</title>
+  <meta name="description" content="Карта укриттів у школах і закладах професійної освіти, збудованих, реконструйованих і відремонтованих коштом субвенцій і дотацій з державного бюджету у 2023–2026 роках.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="preload" href="fonts/FixelText-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/FixelDisplay-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <a class="skip" href="#list">До переліку проєктів</a>
+
+  <header class="masthead">
+    <h1>Укриття в закладах освіти, профінансовані з державного бюджету</h1>
+    <p class="lede" id="lede">Нове будівництво, реконструкція й капітальний ремонт захисних споруд у школах і закладах професійної освіти, завершені у 2023–2026 роках.</p>
+  </header>
+
+  <form class="filters" id="filters" aria-label="Фільтри" onsubmit="return false">
+    <label class="fld">
+      <span>Область</span>
+      <select id="f-oblast"><option value="">Усі області</option></select>
+    </label>
+    <fieldset class="fld types" id="f-types">
+      <legend>Тип укриття</legend>
+      <div class="chips" id="type-chips"></div>
+    </fieldset>
+    <label class="fld">
+      <span>Рік завершення</span>
+      <select id="f-year"><option value="">Усі роки</option></select>
+    </label>
+    <label class="fld">
+      <span>Фінансування</span>
+      <select id="f-funding"><option value="">Будь-яке</option></select>
+    </label>
+    <label class="fld">
+      <span>Заклад</span>
+      <select id="f-kind"><option value="">Усі заклади</option></select>
+    </label>
+    <label class="fld">
+      <span>Рівень ризику громади</span>
+      <select id="f-risk"><option value="">Будь-який</option></select>
+    </label>
+    <label class="fld search">
+      <span>Пошук</span>
+      <input id="f-q" type="search" placeholder="Заклад, громада, ID" autocomplete="off">
+    </label>
+    <button type="button" class="reset" id="reset" disabled>Скинути фільтри</button>
+  </form>
+
+  <main class="stage">
+    <div class="map-wrap">
+      <div id="map" role="region" aria-label="Карта укриттів: точка — заклад освіти, колір — тип укриття, розмір — кількість місць"></div>
+      <div class="map-legend" id="map-legend" aria-hidden="true"></div>
+      <p class="map-empty" id="map-empty" hidden>Жоден проєкт не відповідає фільтрам. Змініть або скиньте фільтри.</p>
+    </div>
+
+    <aside class="panel" aria-live="polite">
+      <section class="totals" aria-label="Підсумки за вибраними фільтрами">
+        <p class="scope" id="scope">Уся Україна</p>
+        <p class="hero"><span class="hero-num" id="t-allocated">—</span><span class="hero-label">виділено з державного бюджету</span></p>
+        <p class="hero-sub" id="t-used"></p>
+        <dl class="tiles">
+          <div><dt>Проєктів</dt><dd id="t-count">—</dd></div>
+          <div><dt>Закладів</dt><dd id="t-schools">—</dd></div>
+          <div><dt>Місць в укриттях</dt><dd id="t-capacity">—</dd></div>
+          <div><dt>Кошторисна вартість</dt><dd id="t-estimate">—</dd></div>
+        </dl>
+      </section>
+      <section class="detail" id="detail" aria-label="Обраний проєкт">
+        <p class="hint">Натисніть на точку на карті або на рядок у переліку, щоб побачити подробиці проєкту.</p>
+      </section>
+    </aside>
+  </main>
+
+  <section class="charts" aria-labelledby="charts-h">
+    <div class="charts-head">
+      <h2 id="charts-h">Розподіл проєктів</h2>
+      <div class="seg" role="radiogroup" aria-label="Показник на діаграмах" id="metric"></div>
+    </div>
+    <div class="charts-grid">
+      <figure class="chart" id="chart-year">
+        <figcaption><h3>За роком завершення</h3><p class="note">Натисніть на рік, щоб показати лише його.</p><div class="legend" aria-hidden="true"></div></figcaption>
+        <div class="plot"></div>
+      </figure>
+      <figure class="chart" id="chart-oblast">
+        <figcaption><h3>За областями</h3><p class="note">Натисніть на область, щоб показати лише її.</p><div class="legend" aria-hidden="true"></div></figcaption>
+        <div class="plot"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="list" id="list" aria-labelledby="list-h">
+    <div class="list-head">
+      <h2 id="list-h">Перелік проєктів</h2>
+      <p class="count" id="list-count"></p>
+      <button type="button" class="csv" id="csv">Завантажити CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table id="table">
+        <caption class="sr">Проєкти за вибраними фільтрами. Натисніть на заголовок, щоб упорядкувати.</caption>
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p>Дані: база профінансованих укриттів (інвентаризація), оновлено <span id="updated"></span>. Суми — у гривнях: виділено й використано коштів субвенцій і дотацій з державного бюджету; кошторисна вартість — повна вартість проєкту.</p>
+    <p>Точка на карті позначає заклад освіти, а не саме укриття. Координати шкіл узято з довідника координат закладів освіти (2024 рік). Для закладів професійної освіти точку визначено за адресою через OpenStreetMap; там, де вона наближена, це зазначено в картці проєкту.</p>
+    <p>Межі областей подано відповідно до адміністративно-територіального устрою України. Детальна підложка з вулицями з’являється при наближенні: © учасники <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>.</p>
+  </footer>
+
+  <div class="tip" id="tip" role="tooltip" hidden></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="assets/logic.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
