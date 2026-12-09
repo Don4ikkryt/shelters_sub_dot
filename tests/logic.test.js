@@ -58,10 +58,20 @@ test('громади: у кожного проєкту код громади с�
 test('fundingGroup / fundingLabel', () => {
   assert.equal(SL.fundingGroup('Субвенція23/24'), 'Субвенція');
   assert.equal(SL.fundingGroup('Дотація'), 'Дотація');
-  assert.equal(SL.fundingGroup('Дотація/субвенція23'), 'Дотація і субвенція');
+  assert.equal(SL.fundingGroup('Дотація/субвенція23'), 'Дотація');
+  assert.deepEqual(SL.FUNDING, ['Субвенція', 'Дотація']);
   assert.equal(SL.fundingLabel('Субвенція23/25'), 'Субвенція 2023, 2025');
   assert.equal(SL.fundingLabel('Дотація'), 'Дотація');
+  assert.equal(SL.fundingLabel('Дотація/субвенція23'), 'Дотація');
   for (const it of items) assert.ok(SL.FUNDING.includes(SL.fundingGroup(it.funding)), it.funding);
+  // у даних «дотація і субвенція» вже зведена до «Дотація»
+  assert.equal(items.filter(it => /дотац/i.test(it.funding)).length, 46);
+  assert.ok(items.every(it => !/дотац/i.test(it.funding) || it.funding === 'Дотація'));
+  const f = SL.emptyFilters(); f.funding = 'Дотація';
+  assert.equal(SL.applyFilters(items, f).length, 46);
+  // старе посилання на прибрану категорію не лишає фільтр, що нічого не показує
+  assert.equal(SL.fromHash('#f=' + encodeURIComponent('Дотація і субвенція')).filters.funding, '');
+  assert.equal(SL.fromHash('#f=' + encodeURIComponent('Дотація')).filters.funding, 'Дотація');
 });
 
 test('фільтри: область, типи, рік, пошук з різними апострофами, skip', () => {

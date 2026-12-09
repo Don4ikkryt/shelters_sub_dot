@@ -178,6 +178,9 @@ def main():
                 v = round(v, 6)
             it[key] = v if v != '' else None
         it['type'] = TYPE_RENAME.get(it['type'], it['type'])
+        # «Дотація/субвенція23» іде в «Дотація»: окремої категорії «дотація і субвенція» на сайті немає.
+        if 'дотац' in str(it['funding'] or '').lower():
+            it['funding'] = 'Дотація'
         it['oblast'] = oblast_short(it['oblastFull'])
         if it['settlement'] in ('м.Київ', 'м. Київ'):
             it['settlement'] = 'Київ'

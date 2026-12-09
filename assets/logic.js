@@ -11,7 +11,7 @@
   var TYPE_LABEL = {};
   TYPES.forEach(function (t) { TYPE_LABEL[t] = t; });
   var RISKS = ['Задовільний', 'Помірний', 'Високий', 'Дуже високий', 'Непереборний'];
-  var FUNDING = ['Субвенція', 'Дотація', 'Дотація і субвенція'];
+  var FUNDING = ['Субвенція', 'Дотація'];
   var KINDS = ['ЗЗСО', 'ПТО/ФПО'];
   var KIND_LABEL = { 'ЗЗСО': 'Загальна середня освіта', 'ПТО/ФПО': 'Професійна (фахова) освіта' };
   var METRICS = {
@@ -20,18 +20,16 @@
     capacity: { label: 'Місць в укриттях', value: function (it) { return it.capacity || 0; } }
   };
 
+  // Будь-яка дотація, і разом із субвенцією теж, — категорія «Дотація».
   function fundingGroup(raw) {
-    var s = String(raw || '').toLowerCase();
-    var d = s.indexOf('дотац') >= 0, sub = s.indexOf('субвенц') >= 0;
-    if (d && sub) return 'Дотація і субвенція';
-    if (d) return 'Дотація';
-    return 'Субвенція';
+    return String(raw || '').toLowerCase().indexOf('дотац') >= 0 ? 'Дотація' : 'Субвенція';
   }
 
-  // «Субвенція23/24» → «Субвенція 2023, 2024»; «Дотація/субвенція23» → «Дотація і субвенція 2023».
+  // «Субвенція23/24» → «Субвенція 2023, 2024»; дотація — без років.
   function fundingLabel(raw) {
-    var years = (String(raw || '').match(/\d{2}/g) || []).map(function (y) { return '20' + y; });
     var g = fundingGroup(raw);
+    if (g === 'Дотація') return g;
+    var years = (String(raw || '').match(/\d{2}/g) || []).map(function (y) { return '20' + y; });
     return years.length ? g + ' ' + years.join(', ') : g;
   }
 
@@ -199,6 +197,7 @@
     var p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
     var f = emptyFilters();
     Object.keys(HASH_KEYS).forEach(function (k) { f[k] = p.get(HASH_KEYS[k]) || ''; });
+    if (FUNDING.indexOf(f.funding) < 0) f.funding = '';   // старі посилання з «Дотація і субвенція»
     var t = p.get('t');
     f.types = t ? t.split('|').filter(function (x) { return TYPES.indexOf(x) >= 0; }) : [];
     return { filters: f, metric: METRICS[p.get('m')] ? p.get('m') : 'count', sel: p.get('s') || '' };
