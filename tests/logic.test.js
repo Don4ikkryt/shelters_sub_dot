@@ -162,6 +162,14 @@ test('кошториси в гривнях: без зайвих трьох ну�
   }
 });
 
+test('місткість є в усіх проєктів, учні — в усіх київських (порожні заповнено з хабу)', () => {
+  assert.deepEqual(items.filter(it => !it.capacity).map(it => it.school), []);
+  assert.deepEqual(items.filter(it => it.oblast === 'Київ' && !it.students).map(it => it.school), []);
+  const logos = items.find(it => it.id === 22904); // чотири власні укриття: 544 + 270 + 900 + 278
+  assert.equal(logos.capacity, 1992);
+  assert.equal(logos.students, 2104);
+});
+
 test('summarize: кількість, з них на стадії будівництва, кошторис, місця', () => {
   const s = SL.summarize(items);
   assert.equal(s.count, 503);
