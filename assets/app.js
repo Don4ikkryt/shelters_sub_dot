@@ -4,7 +4,15 @@
   'use strict';
   var SL = window.SL;
   var TYPE_VAR = { 'Кап.ремонт та реконструкція ПРУ': '--t1', 'Найпростіше укриття': '--t2', 'Нове будівництво ПРУ': '--t3' };
+  // Дані тягнуться з міткою версії сторінки (tools/stamp.py), щоб не змішати нову сторінку зі старим кешем.
+  var BUILD = (document.querySelector('meta[name="build"]') || {}).content || '';
+  function dataUrl(name) { return 'data/' + name + (BUILD ? '?v=' + BUILD : ''); }
   var SVGNS = 'http://www.w3.org/2000/svg';
+  // Молоточок — знак проєкту на стадії будівництва (стала розмітка, без даних).
+  var HAMMER = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g transform="rotate(45 12 12)">' +
+    '<rect x="10.4" y="9.5" width="3.2" height="12.5" rx="1.6"/>' +
+    '<path d="M6.5 3.2h9.4l3 2.3v3.4a1.1 1.1 0 0 1-1.1 1.1H6.5A1.6 1.6 0 0 1 4.9 8.4V4.8a1.6 1.6 0 0 1 1.6-1.6z"/></g></svg>';
+  var BUILD_MIN_D = 20;   // менше молоточок не читається
   var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -83,15 +91,21 @@
     return box;
   }
 
-  // Рядок підказки «з них на стадії будівництва» зі значком-кільцем, як у легенді.
+  // Значок «на стадії будівництва»: кільце з молоточком (колір — тип укриття або нейтральний).
+  function buildKey(color, extra) {
+    var e = h('span', { 'class': 'pt-key b' + (extra ? ' ' + extra : ''), style: color ? '--c:' + color : null });
+    e.innerHTML = HAMMER;
+    return e;
+  }
+  // Рядок підказки «з них на стадії будівництва» зі значком, як у легенді.
   function buildRow(text) {
-    return h('div', { 'class': 't-row' }, [h('span', { 'class': 'k' }, [h('span', { 'class': 'pt-key b' }), 'з них на стадії будівництва']), h('b', { text: text })]);
+    return h('div', { 'class': 't-row' }, [h('span', { 'class': 'k' }, [buildKey(), 'з них на стадії будівництва']), h('b', { text: text })]);
   }
 
   // ---------- старт ----------
   Promise.all([
-    fetch('data/shelters.json').then(function (r) { if (!r.ok) throw new Error('shelters.json: ' + r.status); return r.json(); }),
-    fetch('data/oblasts.json').then(function (r) { if (!r.ok) throw new Error('oblasts.json: ' + r.status); return r.json(); })
+    fetch(dataUrl('shelters.json')).then(function (r) { if (!r.ok) throw new Error('shelters.json: ' + r.status); return r.json(); }),
+    fetch(dataUrl('oblasts.json')).then(function (r) { if (!r.ok) throw new Error('oblasts.json: ' + r.status); return r.json(); })
   ]).then(function (res) { init(res[0], res[1]); }).catch(function (e) {
     console.error(e);
     var m = $('map-empty');
@@ -133,7 +147,7 @@
     initMap(geo);
     render({ fit: true });
     if (state.sel !== null) focusPoint(state.items[state.sel], false);
-    fetch('data/hromadas.json')
+    fetch(dataUrl('hromadas.json'))
       .then(function (r) { if (!r.ok) throw new Error('hromadas.json: ' + r.status); return r.json(); })
       .then(addHromadas)
       .catch(function () { /* без меж громад карта лишається з областями */ });
@@ -559,8 +573,10 @@
   function baseZ(it) { return -Math.round(it.capacity || 0); } // великі точки — під малими
   function pointIcon(it, on) {
     var d = Math.round(SL.radius(it.capacity) * 2) + 3;
-    var b = SL.stageOf(it) === 'build'; // на стадії будівництва — кільце кольору типу зі світлою серединою
-    return L.divIcon({ className: 'pt' + (b ? ' b' : '') + (on ? ' on' : ''), iconSize: [d, d], html: '<span style="--c:var(' + TYPE_VAR[it.type] + ')"></span>' });
+    var b = SL.stageOf(it) === 'build'; // на стадії будівництва — кільце кольору типу зі світлою серединою й молоточком
+    if (b) d = Math.max(d, BUILD_MIN_D);
+    return L.divIcon({ className: 'pt' + (b ? ' b' : '') + (on ? ' on' : ''), iconSize: [d, d],
+      html: '<span style="--c:var(' + TYPE_VAR[it.type] + ')">' + (b ? HAMMER : '') + '</span>' });
   }
 
   // Сегменти стовпчика чи кільця: у кожному типі спершу завершені, потім ті, що будуються (бліді).
@@ -687,8 +703,8 @@
     });
     if (state.nBuild) {
       box.appendChild(h('div', { 'class': 'stage-key' }, [
-        h('span', { 'class': 'row' }, [h('span', { 'class': 'pt-key' }), 'Завершено']),
-        h('span', { 'class': 'row' }, [h('span', { 'class': 'pt-key b' }), 'На стадії будівництва'])
+        h('span', { 'class': 'row' }, [h('span', { 'class': 'pt-key lg' }), 'Завершено']),
+        h('span', { 'class': 'row' }, [buildKey(null, 'lg'), 'На стадії будівництва'])
       ]));
     }
     var sizes = h('div', { 'class': 'sizes' });
@@ -744,7 +760,7 @@
     box.appendChild(h('p', { 'class': 'where', text: whereLine(it) }));
     var build = SL.stageOf(it) === 'build';
     var badges = h('div', { 'class': 'badges' }, [h('span', { 'class': 'badge' }, [h('span', { 'class': 'dot', style: 'background:' + typeColor(it.type) }), SL.TYPE_LABEL[it.type]])]);
-    if (build) badges.appendChild(h('span', { 'class': 'badge' }, [h('span', { 'class': 'pt-key b', style: '--c:' + typeColor(it.type) }), SL.STAGE_LABEL.build]));
+    if (build) badges.appendChild(h('span', { 'class': 'badge' }, [buildKey(typeColor(it.type), 'lg'), SL.STAGE_LABEL.build]));
     box.appendChild(badges);
     var rows = [
       build ? null : ['Рік завершення', it.year],   // у тих, що будуються, стадію вже показує значок угорі
@@ -945,7 +961,7 @@
       r.appendChild(h('td', { 'class': 'school' }, [it.school || '—', h('span', { 'class': 'sub', text: whereLine(it).replace(/, [^,]+ область$|, м\. Київ$/, '') })]));
       r.appendChild(h('td', { text: it.oblast === 'Київ' ? 'м. Київ' : it.oblast }));
       var b = SL.stageOf(it) === 'build';
-      r.appendChild(h('td', null, [h('span', { 'class': 'tdot' + (b ? ' b' : ''), style: '--c:' + typeColor(it.type) }), SL.TYPE_LABEL[it.type]]));
+      r.appendChild(h('td', null, [b ? buildKey(typeColor(it.type), 'tbl') : h('span', { 'class': 'tdot', style: '--c:' + typeColor(it.type) }), SL.TYPE_LABEL[it.type]]));
       r.appendChild(h('td', { 'class': 'num' + (b ? ' muted' : ''), text: b ? 'будується' : String(it.year) }));
       r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.capacity) }));
       r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.students) }));
