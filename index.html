@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Укриття реалізовані в закладах освіти, профінансовані з державного бюджету</title>
-  <meta name="description" content="Карта укриттів у школах і закладах професійної освіти, збудованих, реконструйованих і відремонтованих коштом субвенцій і дотацій з державного бюджету у 2023–2026 роках.">
+  <meta name="description" content="Карта укриттів у школах і закладах професійної освіти, збудованих, реконструйованих і відремонтованих коштом субвенцій і дотацій з державного бюджету у 2023–2026 роках, і тих, що зараз будуються.">
   <meta name="color-scheme" content="light dark">
   <link rel="preload" href="fonts/FixelText-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/FixelDisplay-Bold.woff2" as="font" type="font/woff2" crossorigin>
@@ -21,6 +21,10 @@
   </header>
 
   <form class="filters" id="filters" aria-label="Фільтри" onsubmit="return false">
+    <div class="fld stage-fld" id="f-stage-fld">
+      <span id="f-stage-label">Стадія</span>
+      <div class="seg" role="radiogroup" aria-labelledby="f-stage-label" id="f-stage"></div>
+    </div>
     <label class="fld">
       <span>Область</span>
       <select id="f-oblast"><option value="">Усі області</option></select>
@@ -58,7 +62,7 @@
 
   <main class="stage">
     <div class="map-wrap">
-      <div id="map" role="region" aria-label="Карта укриттів: точка — заклад освіти, колір — тип укриття, розмір — кількість місць"></div>
+      <div id="map" role="region" aria-label="Карта укриттів: точка — заклад освіти, колір — тип укриття, кільце зі світлою серединою — на стадії будівництва, розмір — кількість місць"></div>
       <div class="map-legend" id="map-legend" aria-hidden="true"></div>
       <p class="map-empty" id="map-empty" hidden>Жоден проєкт не відповідає фільтрам. Змініть або скиньте фільтри.</p>
     </div>
@@ -68,7 +72,7 @@
         <p class="scope" id="scope">Уся Україна</p>
         <p class="hero"><span class="hero-num" id="t-estimate">—</span><span class="hero-label">кошторисна вартість проєктів</span></p>
         <dl class="tiles">
-          <div><dt>Проєктів</dt><dd id="t-count">—</dd></div>
+          <div><dt>Проєктів</dt><dd id="t-count">—</dd><p class="tile-sub" id="t-count-sub" hidden></p></div>
           <div><dt>Місць в укриттях</dt><dd id="t-capacity">—</dd></div>
         </dl>
       </section>
@@ -85,7 +89,7 @@
     </div>
     <div class="charts-grid">
       <figure class="chart" id="chart-year">
-        <figcaption><h3>За роком завершення</h3><p class="note">Натисніть на рік, щоб показати лише його.</p><div class="legend" aria-hidden="true"></div></figcaption>
+        <figcaption><h3>За роком завершення</h3><p class="note">Натисніть на стовпчик, щоб показати лише його.</p><div class="legend" aria-hidden="true"></div></figcaption>
         <div class="plot"></div>
       </figure>
       <figure class="chart" id="chart-oblast">

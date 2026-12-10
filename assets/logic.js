@@ -13,6 +13,10 @@
   var RISKS = ['Задовільний', 'Помірний', 'Високий', 'Дуже високий', 'Непереборний'];
   var FUNDING = ['Субвенція', 'Дотація'];
   var KINDS = ['ЗЗСО', 'ПТО/ФПО'];
+  // Стадія: завершені (поля stage немає) і на стадії будівництва (stage: 'build', року завершення немає).
+  var STAGES = ['done', 'build'];
+  var STAGE_LABEL = { done: 'Завершені', build: 'На стадії будівництва' };
+  function stageOf(it) { return it.stage === 'build' ? 'build' : 'done'; }
   var KIND_LABEL = { 'ЗЗСО': 'Загальна середня освіта', 'ПТО/ФПО': 'Професійна (фахова) освіта' };
   var METRICS = {
     count: { label: 'Кількість проєктів', value: function () { return 1; } },
@@ -39,10 +43,12 @@
   }
 
   function emptyFilters() {
-    return { oblast: '', hromada: '', types: [], year: '', funding: '', kind: '', risk: '', q: '' };
+    return { stage: '', oblast: '', hromada: '', types: [], year: '', funding: '', kind: '', risk: '', q: '' };
   }
 
+  // skip 'year' знімає й стадію: діаграма за роками разом зі стовпчиком «Будуються» — це одна вісь часу.
   function matches(it, f, skip) {
+    if (f.stage && skip !== 'stage' && skip !== 'year' && stageOf(it) !== f.stage) return false;
     if (f.oblast && skip !== 'oblast' && it.oblast !== f.oblast) return false;
     if (f.hromada && skip !== 'hromada' && skip !== 'oblast' && it.hc !== f.hromada) return false; // skip 'oblast' — без усієї географії
     if (f.types && f.types.length && skip !== 'types' && f.types.indexOf(it.type) < 0) return false;
@@ -64,8 +70,9 @@
   }
 
   function summarize(items) {
-    var s = { count: items.length, capacity: 0, students: 0, estimate: 0 };
+    var s = { count: items.length, build: 0, capacity: 0, students: 0, estimate: 0 };
     items.forEach(function (it) {
+      if (stageOf(it) === 'build') s.build += 1;
       s.capacity += it.capacity || 0;
       s.students += it.students || 0;
       s.estimate += it.estimate || 0;
@@ -73,30 +80,29 @@
     return s;
   }
 
-  // Матриця «ключ × тип»: [{key, total, byType: {тип: значення}, count}] у порядку keys
-  // (або за спаданням total, якщо keys не задано).
+  // Матриця «ключ × тип»: [{key, total, count, build, byType: {тип: значення}, buildByType: {тип: значення}}]
+  // у порядку keys (або за спаданням total, якщо keys не задано). build / buildByType — частина на стадії будівництва.
+  function emptyRow(k) {
+    var e = { key: k, total: 0, count: 0, build: 0, byType: {}, buildByType: {} };
+    TYPES.forEach(function (t) { e.byType[t] = 0; e.buildByType[t] = 0; });
+    return e;
+  }
   function breakdown(items, keyFn, metric, keys) {
     var m = METRICS[metric] || METRICS.count;
     var map = {};
     items.forEach(function (it) {
       var k = keyFn(it);
-      if (!map[k]) {
-        map[k] = { key: k, total: 0, count: 0, byType: {} };
-        TYPES.forEach(function (t) { map[k].byType[t] = 0; });
-      }
-      var v = m.value(it);
+      if (!map[k]) map[k] = emptyRow(k);
+      var v = m.value(it), b = stageOf(it) === 'build';
       map[k].total += v;
       map[k].count += 1;
-      if (map[k].byType[it.type] !== undefined) map[k].byType[it.type] += v;
+      if (b) map[k].build += v;
+      if (map[k].byType[it.type] !== undefined) {
+        map[k].byType[it.type] += v;
+        if (b) map[k].buildByType[it.type] += v;
+      }
     });
-    if (keys) {
-      return keys.map(function (k) {
-        if (map[k]) return map[k];
-        var e = { key: k, total: 0, count: 0, byType: {} };
-        TYPES.forEach(function (t) { e.byType[t] = 0; });
-        return e;
-      });
-    }
+    if (keys) return keys.map(function (k) { return map[k] || emptyRow(k); });
     return Object.keys(map).map(function (k) { return map[k]; })
       .sort(function (a, b) { return b.total - a.total || String(a.key).localeCompare(String(b.key), 'uk'); });
   }
@@ -182,7 +188,7 @@
   }
 
   // ---------- стан в адресі ----------
-  var HASH_KEYS = { oblast: 'ob', hromada: 'h', year: 'y', funding: 'f', kind: 'k', risk: 'r', q: 'q' };
+  var HASH_KEYS = { stage: 'st', oblast: 'ob', hromada: 'h', year: 'y', funding: 'f', kind: 'k', risk: 'r', q: 'q' };
 
   function toHash(f, extra) {
     var p = new URLSearchParams();
@@ -198,6 +204,7 @@
     var f = emptyFilters();
     Object.keys(HASH_KEYS).forEach(function (k) { f[k] = p.get(HASH_KEYS[k]) || ''; });
     if (FUNDING.indexOf(f.funding) < 0) f.funding = '';   // старі посилання з «Дотація і субвенція»
+    if (STAGES.indexOf(f.stage) < 0) f.stage = '';
     var t = p.get('t');
     f.types = t ? t.split('|').filter(function (x) { return TYPES.indexOf(x) >= 0; }) : [];
     return { filters: f, metric: METRICS[p.get('m')] ? p.get('m') : 'count', sel: p.get('s') || '' };
@@ -207,7 +214,7 @@
   var CSV_COLS = [
     ['Заклад', 'school'], ['Назва проєкту', 'project'], ['Область', 'oblastFull'], ['Громада', 'hromada'],
     ['Населений пункт', 'settlement'], ['ID закладу (АІКОМ)', 'id'], ['Тип закладу', 'kind'],
-    ['Тип укриття', 'type'], ['Рік завершення', 'year'], ['Місць в укритті', 'capacity'],
+    ['Тип укриття', 'type'], ['Стадія', function (it) { return STAGE_LABEL[stageOf(it)]; }], ['Рік завершення', 'year'], ['Місць в укритті', 'capacity'],
     ['Кількість учнів', 'students'], ['Кошторисна вартість, грн', 'estimate'],
     ['Фінансування', 'funding'], ['Рівень ризику громади', 'risk'],
     ['Широта', 'lat'], ['Довгота', 'lon']
@@ -223,7 +230,7 @@
   function toCSV(items) {
     var lines = [CSV_COLS.map(function (c) { return c[0]; }).join(';')];
     items.forEach(function (it) {
-      lines.push(CSV_COLS.map(function (c) { return csvCell(it[c[1]]); }).join(';'));
+      lines.push(CSV_COLS.map(function (c) { return csvCell(typeof c[1] === 'function' ? c[1](it) : it[c[1]]); }).join(';'));
     });
     return '﻿' + lines.join('\r\n') + '\r\n';
   }
@@ -235,6 +242,7 @@
 
   return {
     TYPES: TYPES, TYPE_LABEL: TYPE_LABEL, RISKS: RISKS, FUNDING: FUNDING, KINDS: KINDS, KIND_LABEL: KIND_LABEL,
+    STAGES: STAGES, STAGE_LABEL: STAGE_LABEL, stageOf: stageOf,
     METRICS: METRICS, fundingGroup: fundingGroup, fundingLabel: fundingLabel, norm: norm,
     emptyFilters: emptyFilters, applyFilters: applyFilters, summarize: summarize, breakdown: breakdown,
     fmtInt: fmtInt, fmtMoney: fmtMoney, fmtMoneyParts: fmtMoneyParts, fmtShort: fmtShort, fmtMoneyFull: fmtMoneyFull, fmtTick: fmtTick, fmtMetric: fmtMetric,

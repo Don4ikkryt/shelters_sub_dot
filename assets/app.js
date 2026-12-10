@@ -10,7 +10,7 @@
 
   var state = {
     items: [], filtered: [], filters: SL.emptyFilters(), metric: 'count', sel: null,
-    sort: { key: 'estimate', dir: -1 }, years: [], oblasts: [], hromadas: {}
+    sort: { key: 'estimate', dir: -1 }, years: [], oblasts: [], hromadas: {}, nBuild: 0
   };
   var map, tiles, uaBounds, markers = [], oblastBounds = {};
   var oblastFill = null, oblastLines = null, hromadaLayer = null, cluster = null, clusterKey = null, hover = null;
@@ -78,8 +78,14 @@
       box.appendChild(h('div', { 'class': 't-row' }, [k, h('b', { text: SL.fmtMetric(row.byType[t], metric) })]));
     });
     box.appendChild(h('div', { 'class': 't-row t-total' }, [h('span', { 'class': 'k', text: 'Разом' }), h('b', { text: SL.fmtMetric(row.total, metric) })]));
+    if (row.build > 0 && row.build < row.total) box.appendChild(buildRow(SL.fmtMetric(row.build, metric)));
     if (metric !== 'count') box.appendChild(h('div', { 'class': 't-row' }, [h('span', { 'class': 'k', text: 'Проєктів' }), h('b', { text: SL.fmtInt(row.count) })]));
     return box;
+  }
+
+  // Рядок підказки «з них на стадії будівництва» зі значком-кільцем, як у легенді.
+  function buildRow(text) {
+    return h('div', { 'class': 't-row' }, [h('span', { 'class': 'k' }, [h('span', { 'class': 'pt-key b' }), 'з них на стадії будівництва']), h('b', { text: text })]);
   }
 
   // ---------- старт ----------
@@ -103,14 +109,20 @@
     });
 
     var obl = {}, yrs = {};
-    state.items.forEach(function (it) { obl[it.oblast] = 1; yrs[it.year] = 1; });
+    state.items.forEach(function (it) {
+      obl[it.oblast] = 1;
+      if (it.year) yrs[it.year] = 1;
+      if (SL.stageOf(it) === 'build') state.nBuild += 1;
+    });
+    var nDone = state.items.length - state.nBuild;
     state.oblasts = Object.keys(obl).sort(function (a, b) { return a.localeCompare(b, 'uk'); });
     state.years = Object.keys(yrs).map(Number).sort();
     var nObl = state.oblasts.filter(function (o) { return o !== 'Київ'; }).length;
     $('lede').textContent = SL.fmtInt(state.items.length) + ' ' + SL.plural(state.items.length, 'проєкт', 'проєкти', 'проєктів') +
       ' у ' + nObl + ' ' + SL.plural(nObl, 'області', 'областях', 'областях') + (obl['Київ'] ? ' і Києві' : '') +
-      ': нове будівництво, реконструкція й капітальний ремонт захисних споруд у школах і закладах професійної освіти, завершені у ' +
-      state.years[0] + '–' + state.years[state.years.length - 1] + ' роках.';
+      ': нове будівництво, реконструкція й капітальний ремонт захисних споруд у школах і закладах професійної освіти. ' +
+      SL.fmtInt(nDone) + ' завершено у ' + state.years[0] + '–' + state.years[state.years.length - 1] + ' роках' +
+      (state.nBuild ? ', ' + SL.fmtInt(state.nBuild) + ' — на стадії будівництва' : '') + '.';
 
     buildControls();
     var st = SL.fromHash(location.hash);
@@ -150,6 +162,23 @@
     fillSelect($('f-funding'), SL.FUNDING);
     fillSelect($('f-kind'), SL.KINDS, function (k) { return SL.KIND_LABEL[k]; });
     fillSelect($('f-risk'), SL.RISKS);
+
+    // Стадія: «Усі проєкти» / «Завершені» / «На стадії будівництва» — радіокнопки, стрілки перемикають.
+    var stageSeg = $('f-stage'), stageKeys = [''].concat(SL.STAGES);
+    stageKeys.forEach(function (k) {
+      var b = h('button', { type: 'button', role: 'radio', 'data-st': k, 'aria-checked': 'false', text: k ? SL.STAGE_LABEL[k] : 'Усі проєкти' });
+      b.addEventListener('click', function () { setStage(k); render({}); });
+      b.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        var i = stageKeys.indexOf(state.filters.stage);
+        setStage(stageKeys[(i + (e.key === 'ArrowRight' ? 1 : stageKeys.length - 1)) % stageKeys.length]);
+        render({});
+        stageSeg.querySelector('[data-st="' + state.filters.stage + '"]').focus();
+      });
+      stageSeg.appendChild(b);
+    });
+    $('f-stage-fld').hidden = !state.nBuild;
 
     var chips = $('type-chips');
     SL.TYPES.forEach(function (t) {
@@ -228,6 +257,12 @@
     fillHromadaSelect();
     $('f-hromada').value = f.hromada;
     $('f-oblast').value = f.oblast; $('f-year').value = f.year; $('f-funding').value = f.funding;
+    $('f-year').disabled = f.stage === 'build'; // у тих, що будуються, року завершення ще немає
+    Array.prototype.forEach.call(document.querySelectorAll('#f-stage button'), function (b) {
+      var on = b.getAttribute('data-st') === f.stage;
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
     $('f-kind').value = f.kind; $('f-risk').value = f.risk;
     if (document.activeElement !== $('f-q')) $('f-q').value = f.q;
     Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
@@ -241,6 +276,12 @@
       b.tabIndex = on ? 0 : -1;
     });
     $('reset').disabled = !anyFilter();
+  }
+
+  // «На стадії будівництва» знімає рік завершення: у цих проєктів його ще немає.
+  function setStage(v) {
+    state.filters.stage = v;
+    if (v === 'build') state.filters.year = '';
   }
 
   // Область змінили — громада іншої області (або «усі області») знімається.
@@ -262,6 +303,7 @@
     if (hf && !hh) state.filters.hromada = '';
     else if (hh && !state.filters.oblast) state.filters.oblast = hh.o;
     else if (hh && hh.o !== state.filters.oblast) state.filters.hromada = '';
+    if (state.filters.stage === 'build') state.filters.year = '';   // так могло прийти зі старого посилання
     state.filtered = SL.applyFilters(state.items, state.filters);
     if (state.sel !== null && !state.filtered.some(function (it) { return it.n === state.sel; })) state.sel = null;
     syncControls();
@@ -287,6 +329,9 @@
     hero.appendChild(document.createTextNode(p.num + ' '));
     hero.appendChild(h('span', { 'class': 'unit', text: p.unit }));
     $('t-count').textContent = SL.fmtInt(t.count);
+    var nd = t.count - t.build, sub = $('t-count-sub');
+    sub.hidden = !(t.build && nd);
+    sub.textContent = sub.hidden ? '' : SL.fmtInt(nd) + ' завершено, ' + SL.fmtInt(t.build) + ' ' + SL.plural(t.build, 'будується', 'будуються', 'будуються');
     $('t-capacity').textContent = SL.fmtInt(t.capacity);
   }
 
@@ -514,18 +559,46 @@
   function baseZ(it) { return -Math.round(it.capacity || 0); } // великі точки — під малими
   function pointIcon(it, on) {
     var d = Math.round(SL.radius(it.capacity) * 2) + 3;
-    return L.divIcon({ className: 'pt' + (on ? ' on' : ''), iconSize: [d, d], html: '<span style="background:var(' + TYPE_VAR[it.type] + ')"></span>' });
+    var b = SL.stageOf(it) === 'build'; // на стадії будівництва — кільце кольору типу зі світлою серединою
+    return L.divIcon({ className: 'pt' + (b ? ' b' : '') + (on ? ' on' : ''), iconSize: [d, d], html: '<span style="--c:var(' + TYPE_VAR[it.type] + ')"></span>' });
+  }
+
+  // Сегменти стовпчика чи кільця: у кожному типі спершу завершені, потім ті, що будуються (бліді).
+  function stackSegs(byType, buildByType) {
+    var out = [];
+    SL.TYPES.forEach(function (t) {
+      var b = (buildByType && buildByType[t]) || 0, d = (byType[t] || 0) - b;
+      if (d > 0) out.push({ t: t, v: d, b: false });
+      if (b > 0) out.push({ t: t, v: b, b: true });
+    });
+    return out;
+  }
+  var BUILD_ALPHA = 0.38;
+  // Сегмент стовпчика: у тих, що будуються, — світла заливка з обвідкою кольору типу (як точка-кільце):
+  // обвідку видно й тоді, коли рядок приглушено.
+  function segAttrs(p, d) {
+    var c = typeColor(p.t);
+    return p.b ? { 'class': 'seg-r seg-b', fill: c, 'fill-opacity': BUILD_ALPHA, stroke: c, 'stroke-width': 1.25, d: d }
+      : { 'class': 'seg-r', fill: c, d: d };
   }
 
   // Кільце групи: частки типів у фіксованому порядку з проміжком 2 px, у центрі — кількість проєктів.
-  function donutSVG(byType, n, d, ringSel) {
+  function donutSVG(byType, n, d, ringSel, buildByType) {
     var R = d / 2, rr = R - 5, C = 2 * Math.PI * rr, off = 0, segs = '';
-    var kinds = SL.TYPES.filter(function (t) { return byType[t]; });
-    kinds.forEach(function (t) {
-      var len = C * byType[t] / n, vis = Math.max(len - (kinds.length > 1 ? 2 : 0), 0.8);
-      segs += '<circle cx="' + R + '" cy="' + R + '" r="' + rr + '" fill="none" stroke-width="6" style="stroke:var(' + TYPE_VAR[t] + ')"' +
+    var parts = stackSegs(byType, buildByType);
+    parts.forEach(function (p) {
+      var len = C * p.v / n, vis = Math.max(len - (parts.length > 1 ? 2 : 0), 0.8);
+      segs += '<circle cx="' + R + '" cy="' + R + '" r="' + rr + '" fill="none" stroke-width="6" style="stroke:var(' + TYPE_VAR[p.t] + ')"' +
+        (p.b ? ' stroke-opacity="' + BUILD_ALPHA + '"' : '') +
         ' stroke-dasharray="' + vis.toFixed(2) + ' ' + (C - vis).toFixed(2) + '" stroke-dashoffset="' + (-off).toFixed(2) + '"' +
         ' transform="rotate(-90 ' + R + ' ' + R + ')"/>';
+      if (p.b) {
+        // блідий сегмент тих, що будуються, — із суцільним зовнішнім краєм, як у точки-кільця
+        var ro = rr + 2.25, k = ro / rr;
+        segs += '<circle cx="' + R + '" cy="' + R + '" r="' + ro + '" fill="none" stroke-width="1.5" style="stroke:var(' + TYPE_VAR[p.t] + ')"' +
+          ' stroke-dasharray="' + (vis * k).toFixed(2) + ' ' + ((C - vis) * k).toFixed(2) + '" stroke-dashoffset="' + (-off * k).toFixed(2) + '"' +
+          ' transform="rotate(-90 ' + R + ' ' + R + ')"/>';
+      }
       off += len;
     });
     return '<svg width="' + d + '" height="' + d + '" viewBox="0 0 ' + d + ' ' + d + '" aria-hidden="true">' +
@@ -533,21 +606,26 @@
       segs + '<text class="cl-n" x="' + R + '" y="' + R + '">' + n + '</text></svg>';
   }
   function clusterIcon(c) {
-    var ms = c.getAllChildMarkers(), by = {}, sel = false;
-    ms.forEach(function (m) { by[m.it.type] = (by[m.it.type] || 0) + 1; if (m.it.n === state.sel) sel = true; });
+    var ms = c.getAllChildMarkers(), by = {}, bb = {}, sel = false;
+    ms.forEach(function (m) {
+      by[m.it.type] = (by[m.it.type] || 0) + 1;
+      if (SL.stageOf(m.it) === 'build') bb[m.it.type] = (bb[m.it.type] || 0) + 1;
+      if (m.it.n === state.sel) sel = true;
+    });
     var small = map.getSize().x < 520; // на телефоні карта вузька — значки менші
     var d = Math.round(small ? Math.min(38, 20 + 5.5 * Math.log2(ms.length)) : Math.min(50, 24 + 7 * Math.log2(ms.length)));
-    return L.divIcon({ className: 'cl', iconSize: [d, d], html: donutSVG(by, ms.length, d, sel) });
+    return L.divIcon({ className: 'cl', iconSize: [d, d], html: donutSVG(by, ms.length, d, sel, bb) });
   }
   function clusterTip(c) {
-    var ms = c.getAllChildMarkers(), by = {}, est = 0;
-    ms.forEach(function (m) { by[m.it.type] = (by[m.it.type] || 0) + 1; est += m.it.estimate || 0; });
+    var ms = c.getAllChildMarkers(), by = {}, est = 0, nb = 0;
+    ms.forEach(function (m) { by[m.it.type] = (by[m.it.type] || 0) + 1; est += m.it.estimate || 0; if (SL.stageOf(m.it) === 'build') nb += 1; });
     var box = h('div', null, [h('div', { 'class': 't-title', text: SL.fmtMetric(ms.length, 'count') + ' поруч' })]);
     SL.TYPES.forEach(function (t) {
       if (!by[t]) return;
       var k = h('span', { 'class': 'k' }, [h('i', { style: 'background:' + typeColor(t) }), SL.TYPE_LABEL[t]]);
       box.appendChild(h('div', { 'class': 't-row' }, [k, h('b', { text: SL.fmtInt(by[t]) })]));
     });
+    if (nb) box.appendChild(buildRow(SL.fmtInt(nb)));
     box.appendChild(h('div', { 'class': 't-row t-total' }, [h('span', { 'class': 'k', text: 'Кошторисна вартість' }), h('b', { text: SL.fmtMoney(est) })]));
     box.appendChild(h('div', { 'class': 't-hint', text: 'Натисніть, щоб наблизити' }));
     return box;
@@ -557,6 +635,7 @@
     return h('div', null, [
       h('b', { text: it.school || it.project }),
       h('span', { text: SL.TYPE_LABEL[it.type] + (it.capacity ? ', ' + SL.fmtMetric(it.capacity, 'capacity') : '') }),
+      SL.stageOf(it) === 'build' ? h('div', { 'class': 'stage-b', text: SL.STAGE_LABEL.build }) : null,
       h('div', { text: 'Кошторисна вартість ' + SL.fmtMoney(it.estimate) })
     ]);
   }
@@ -606,6 +685,12 @@
     SL.TYPES.forEach(function (t) {
       box.appendChild(h('div', { 'class': 'row' }, [h('span', { 'class': 'dot', 'data-type': t }), SL.TYPE_LABEL[t]]));
     });
+    if (state.nBuild) {
+      box.appendChild(h('div', { 'class': 'stage-key' }, [
+        h('span', { 'class': 'row' }, [h('span', { 'class': 'pt-key' }), 'Завершено']),
+        h('span', { 'class': 'row' }, [h('span', { 'class': 'pt-key b' }), 'На стадії будівництва'])
+      ]));
+    }
     var sizes = h('div', { 'class': 'sizes' });
     [100, 500, 1500].forEach(function (c) {
       var d = SL.radius(c) * 2;
@@ -614,9 +699,11 @@
     box.appendChild(sizes);
     box.appendChild(h('div', { 'class': 'cap', text: 'Розмір точки показує кількість місць' }));
     var sample = h('span', { 'class': 'cl-sample' });
-    var by = {}; by[SL.TYPES[0]] = 2; by[SL.TYPES[1]] = 2; by[SL.TYPES[2]] = 1;
-    sample.innerHTML = donutSVG(by, 5, 30, false); // стала розмітка без даних
-    box.appendChild(h('div', { 'class': 'clus' }, [sample, h('span', { text: 'Кілька проєктів поруч: число — скільки їх, колір — частки типів. Натисніть, щоб наблизити.' })]));
+    var by = {}, bb = {}; by[SL.TYPES[0]] = 2; by[SL.TYPES[1]] = 1; by[SL.TYPES[2]] = 2;
+    if (state.nBuild) bb[SL.TYPES[2]] = 1;
+    sample.innerHTML = donutSVG(by, 5, 30, false, bb); // стала розмітка без даних
+    box.appendChild(h('div', { 'class': 'clus' }, [sample, h('span', { text: 'Кілька проєктів поруч: число — скільки їх, колір — частки типів' +
+      (state.nBuild ? ', блідіше — на стадії будівництва' : '') + '. Натисніть, щоб наблизити.' })]));
     paintLegendDots();
   }
   function paintLegendDots() {
@@ -655,9 +742,12 @@
     box.appendChild(close);
     box.appendChild(h('h3', { text: it.school || 'Заклад' }));
     box.appendChild(h('p', { 'class': 'where', text: whereLine(it) }));
-    box.appendChild(h('div', { 'class': 'badge' }, [h('span', { 'class': 'dot', style: 'background:' + typeColor(it.type) }), SL.TYPE_LABEL[it.type]]));
+    var build = SL.stageOf(it) === 'build';
+    var badges = h('div', { 'class': 'badges' }, [h('span', { 'class': 'badge' }, [h('span', { 'class': 'dot', style: 'background:' + typeColor(it.type) }), SL.TYPE_LABEL[it.type]])]);
+    if (build) badges.appendChild(h('span', { 'class': 'badge' }, [h('span', { 'class': 'pt-key b', style: '--c:' + typeColor(it.type) }), SL.STAGE_LABEL.build]));
+    box.appendChild(badges);
     var rows = [
-      ['Рік завершення', it.year],
+      build ? null : ['Рік завершення', it.year],   // у тих, що будуються, стадію вже показує значок угорі
       ['Місць в укритті', SL.fmtInt(it.capacity)],
       ['Учнів у закладі', SL.fmtInt(it.students)],
       ['Кошторисна вартість', SL.fmtMoneyFull(it.estimate)],
@@ -667,7 +757,7 @@
       ['ID закладу (АІКОМ)', it.id]
     ];
     var dl = h('dl');
-    rows.forEach(function (r) { dl.appendChild(h('dt', { text: r[0] })); dl.appendChild(h('dd', { text: String(r[1]) })); });
+    rows.forEach(function (r) { if (!r) return; dl.appendChild(h('dt', { text: r[0] })); dl.appendChild(h('dd', { text: String(r[1]) })); });
     box.appendChild(h('p', { 'class': 'proj', text: it.project }));
     box.appendChild(dl);
     if (it.approx) box.appendChild(h('p', { 'class': 'approx', text: 'Розташування на карті наближене: точку визначено за вулицею або населеним пунктом.' }));
@@ -678,6 +768,7 @@
     var leg = function (fig) {
       var l = clear(fig.querySelector('.legend'));
       SL.TYPES.forEach(function (t) { l.appendChild(h('span', null, [h('i', { 'data-type': t }), SL.TYPE_LABEL[t]])); });
+      if (state.nBuild) l.appendChild(h('span', null, [h('i', { 'class': 'b' }), 'з обвідкою — на стадії будівництва']));
     };
     leg($('chart-year')); leg($('chart-oblast'));
     yearChart(); oblastChart();
@@ -711,7 +802,11 @@
   function yearChart() {
     var plot = clear($('chart-year').querySelector('.plot'));
     var metric = state.metric;
-    var rows = SL.breakdown(SL.applyFilters(state.items, state.filters, 'year'), function (it) { return it.year; }, metric, state.years);
+    // Роки завершення, а за ними — стовпчик «Будуються» (проєкти без року завершення).
+    var keys = state.years.slice();
+    if (state.nBuild) keys.push('build');
+    var rows = SL.breakdown(SL.applyFilters(state.items, state.filters, 'year'),
+      function (it) { return SL.stageOf(it) === 'build' ? 'build' : it.year; }, metric, keys);
     var W = Math.max(280, plot.clientWidth), H = 280, m = { l: 52, r: 8, t: 24, b: 30 };
     var pw = W - m.l - m.r, ph = H - m.t - m.b;
     var max = Math.max.apply(null, rows.map(function (r) { return r.total; }).concat([0]));
@@ -723,24 +818,34 @@
       svg.appendChild(s('text', { x: m.l - 8, y: y + 4, 'text-anchor': 'end', text: SL.fmtTick(v, metric) }));
     });
     var band = pw / rows.length, bw = Math.min(24, band * 0.6), gap = 2;
+    var f = state.filters;
     rows.forEach(function (r, i) {
-      var cx = m.l + band * i + band / 2, x = cx - bw / 2;
-      var on = String(state.filters.year) === String(r.key);
-      var g = s('g', { 'class': 'row' + (on ? ' on' : '') + (state.filters.year && !on ? ' dim' : ''), tabindex: 0, role: 'button',
-        'aria-label': r.key + ': ' + SL.fmtMetric(r.total, metric) + '. ' + (on ? 'Показати всі роки' : 'Показати лише цей рік'), 'aria-pressed': on ? 'true' : 'false' });
+      var cx = m.l + band * i + band / 2, x = cx - bw / 2, isB = r.key === 'build';
+      var title = isB ? 'Будуються' : String(r.key);
+      // Обраний стовпчик: рік або «Будуються»; приглушені — ті, що відсіяні роком чи стадією.
+      var on = isB ? f.stage === 'build' : String(f.year) === String(r.key);
+      var dim = !on && (isB ? (!!f.year || f.stage === 'done') : (!!f.year || f.stage === 'build'));
+      var g = s('g', { 'class': 'row' + (on ? ' on' : '') + (dim ? ' dim' : ''), tabindex: 0, role: 'button',
+        'aria-label': (isB ? 'На стадії будівництва' : r.key) + ': ' + SL.fmtMetric(r.total, metric) + '. ' +
+          (on ? 'Показати всі' : isB ? 'Показати лише ті, що будуються' : 'Показати лише цей рік'), 'aria-pressed': on ? 'true' : 'false' });
       g.appendChild(s('rect', { 'class': 'band', x: m.l + band * i + 2, y: m.t - 18, width: band - 4, height: ph + 18, rx: 6 }));
-      var y = m.t + ph, segs = SL.TYPES.filter(function (t) { return r.byType[t] > 0; });
-      segs.forEach(function (t, j) {
-        var hh = r.byType[t] * k, last = j === segs.length - 1;
+      var y = m.t + ph, segs = stackSegs(r.byType, r.buildByType);
+      segs.forEach(function (p, j) {
+        var hh = p.v * k, last = j === segs.length - 1;
         var drawH = Math.max(0.5, hh - (j > 0 ? gap : 0));
         var yy = y - hh;
-        g.appendChild(s('path', { 'class': 'seg-r', fill: typeColor(t), d: last ? roundedEnd(x, yy, bw, drawH, 4, 'top') : 'M' + x + ',' + yy + 'h' + bw + 'v' + drawH + 'h' + (-bw) + 'Z' }));
+        g.appendChild(s('path', segAttrs(p, last ? roundedEnd(x, yy, bw, drawH, 4, 'top') : 'M' + x + ',' + yy + 'h' + bw + 'v' + drawH + 'h' + (-bw) + 'Z')));
         y -= hh;
       });
       g.appendChild(s('text', { 'class': 'val', x: cx, y: m.t + ph - r.total * k - 7, 'text-anchor': 'middle', text: SL.fmtShort(r.total, metric) }));
-      g.appendChild(s('text', { 'class': 'lab', x: cx, y: H - 8, 'text-anchor': 'middle', text: String(r.key) }));
-      attachRowTip(g, String(r.key), r, metric);
-      rowActivate(g, function () { hideTip(); state.filters.year = on ? '' : String(r.key); render({}); });
+      g.appendChild(s('text', { 'class': 'lab', x: cx, y: H - 8, 'text-anchor': 'middle', text: title }));
+      attachRowTip(g, isB ? 'На стадії будівництва' : title, r, metric);
+      rowActivate(g, function () {
+        hideTip();
+        if (isB) setStage(on ? '' : 'build');
+        else { f.year = on ? '' : String(r.key); if (f.year && f.stage === 'build') f.stage = ''; }
+        render({});
+      });
       svg.appendChild(g);
     });
     svg.appendChild(s('line', { 'class': 'base', x1: m.l, x2: W - m.r, y1: m.t + ph, y2: m.t + ph }));
@@ -771,11 +876,11 @@
         'aria-label': oblastTitle(r.key) + ': ' + SL.fmtMetric(r.total, metric) + '. ' + (on ? 'Показати всю країну' : 'Показати лише цю область'), 'aria-pressed': on ? 'true' : 'false' });
       g.appendChild(s('rect', { 'class': 'band', x: 0, y: y0 + 1, width: W, height: rh - 2, rx: 6 }));
       g.appendChild(s('text', { 'class': 'lab', x: m.l - 10, y: y0 + rh / 2 + 4.5, 'text-anchor': 'end', text: r.key === 'Київ' ? 'м. Київ' : r.key }));
-      var x = m.l, segs = SL.TYPES.filter(function (t) { return r.byType[t] > 0; });
-      segs.forEach(function (t, j) {
-        var ww = r.byType[t] * k, last = j === segs.length - 1;
+      var x = m.l, segs = stackSegs(r.byType, r.buildByType);
+      segs.forEach(function (p, j) {
+        var ww = p.v * k, last = j === segs.length - 1;
         var drawW = Math.max(0.5, ww - (j > 0 ? 2 : 0)), xx = x + (j > 0 ? 2 : 0);
-        g.appendChild(s('path', { 'class': 'seg-r', fill: typeColor(t), d: last ? roundedEnd(xx, yb, drawW, bh, 4, 'right') : 'M' + xx + ',' + yb + 'h' + drawW + 'v' + bh + 'h' + (-drawW) + 'Z' }));
+        g.appendChild(s('path', segAttrs(p, last ? roundedEnd(xx, yb, drawW, bh, 4, 'right') : 'M' + xx + ',' + yb + 'h' + drawW + 'v' + bh + 'h' + (-drawW) + 'Z')));
         x += ww;
       });
       g.appendChild(s('text', { 'class': 'val', x: m.l + r.total * k + 6, y: y0 + rh / 2 + 4.5, text: SL.fmtShort(r.total, metric) }));
@@ -792,7 +897,7 @@
     { key: 'school', label: 'Заклад' },
     { key: 'oblast', label: 'Область' },
     { key: 'type', label: 'Тип укриття' },
-    { key: 'year', label: 'Рік', num: true },
+    { key: 'year', label: 'Завершення', num: true },
     { key: 'capacity', label: 'Місць', num: true },
     { key: 'students', label: 'Учнів', num: true },
     { key: 'estimate', label: 'Кошторисна вартість, грн', num: true }
@@ -839,8 +944,9 @@
       var r = h('tr', { tabindex: 0, 'data-n': it.n, 'aria-selected': it.n === state.sel ? 'true' : 'false' });
       r.appendChild(h('td', { 'class': 'school' }, [it.school || '—', h('span', { 'class': 'sub', text: whereLine(it).replace(/, [^,]+ область$|, м\. Київ$/, '') })]));
       r.appendChild(h('td', { text: it.oblast === 'Київ' ? 'м. Київ' : it.oblast }));
-      r.appendChild(h('td', null, [h('span', { 'class': 'tdot', style: 'background:' + typeColor(it.type) }), SL.TYPE_LABEL[it.type]]));
-      r.appendChild(h('td', { 'class': 'num', text: String(it.year) }));
+      var b = SL.stageOf(it) === 'build';
+      r.appendChild(h('td', null, [h('span', { 'class': 'tdot' + (b ? ' b' : ''), style: '--c:' + typeColor(it.type) }), SL.TYPE_LABEL[it.type]]));
+      r.appendChild(h('td', { 'class': 'num' + (b ? ' muted' : ''), text: b ? 'будується' : String(it.year) }));
       r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.capacity) }));
       r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.students) }));
       r.appendChild(h('td', { 'class': 'num', text: SL.fmtInt(it.estimate) }));

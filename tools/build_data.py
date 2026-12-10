@@ -1,6 +1,10 @@
-"""Готує data/shelters.json для карти з очищеної бази укриттів (xlsx, аркуш «База»).
+"""Готує data/shelters.json для карти з очищених баз укриттів (xlsx, аркуш «База»).
 
-    python3 tools/build_data.py "<шлях до бази>.xlsx" [дата оновлення ДД.ММ.РРРР]
+    python3 tools/build_data.py "<база завершених>.xlsx" [--build "<база на стадії будівництва>.xlsx"] [дата ДД.ММ.РРРР]
+
+Проєкти другої бази дістають `stage: "build"` і порожній рік завершення (рік у тій базі — плановий, на карту
+він не йде); завершені — без поля `stage`. Завершені йдуть першими, тож їхні номери в адресі (`#s=`) не зсуваються.
+Службові колонки бази будівництва («Статус реалізації», «Ідентифікація», «Оперативний статус») на сайт не потрапляють.
 
 Службові колонки бази («Рядок у джерелі», «Що змінено», «Перевірити», «Джерело координат»,
 КАТОТТГ) на сайт не потрапляють. Суми «Виділені кошти» й «Використано коштів» теж (рішення від
@@ -40,7 +44,8 @@ COLS = {
 }
 # Перейменування типів укриття (рішення від 09.12.2026): так назви лишаються новими,
 # навіть якщо дані зібрати з бази, де ще стоять старі.
-TYPE_RENAME = {'ПРУ': 'Кап.ремонт та реконструкція ПРУ', 'Підземна школа': 'Нове будівництво ПРУ'}
+TYPE_RENAME = {'ПРУ': 'Кап.ремонт та реконструкція ПРУ', 'Підземна школа': 'Нове будівництво ПРУ',
+               'Капітальний ремонт/реконструкція ПРУ': 'Кап.ремонт та реконструкція ПРУ'}
 PRECISE = ('файл координат шкіл', 'OpenStreetMap, будинок', 'OpenStreetMap, будівля закладу')
 
 
@@ -149,10 +154,32 @@ def assign_hromadas(items):
 
 
 def main():
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    build = None
+    if '--build' in args:
+        k = args.index('--build')
+        build = Path(args[k + 1])
+        del args[k:k + 2]
+    if not args:
         sys.exit(__doc__)
-    src = Path(sys.argv[1])
-    updated = sys.argv[2] if len(sys.argv) > 2 else date.today().strftime('%d.%m.%Y')
+    src = Path(args[0])
+    updated = args[1] if len(args) > 1 else date.today().strftime('%d.%m.%Y')
+    items = read_base(src)
+    if build:
+        for it in read_base(build):
+            it['year'] = None
+            it['stage'] = 'build'
+            items.append(it)
+
+    hromadas = assign_hromadas(items)
+    out = {'updated': updated, 'count': len(items), 'items': items, 'hromadas': hromadas}
+    dst = ROOT / 'data' / 'shelters.json'
+    dst.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    n_build = sum(1 for it in items if it.get('stage') == 'build')
+    print(f'{dst}: {len(items)} проєктів (з них на стадії будівництва {n_build}), {dst.stat().st_size // 1024} КБ')
+
+
+def read_base(src):
     ws = load_workbook(src, read_only=True, data_only=True)['База']
     rows = ws.iter_rows(values_only=True)
     head = list(next(rows))
@@ -189,12 +216,7 @@ def main():
         if it['lat'] is None or it['lon'] is None:
             sys.exit(f'немає координат: {it["project"][:80]}')
         items.append(it)
-
-    hromadas = assign_hromadas(items)
-    out = {'updated': updated, 'count': len(items), 'items': items, 'hromadas': hromadas}
-    dst = ROOT / 'data' / 'shelters.json'
-    dst.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-    print(f'{dst}: {len(items)} проєктів, {dst.stat().st_size // 1024} КБ')
+    return items
 
 
 if __name__ == '__main__':

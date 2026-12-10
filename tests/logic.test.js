@@ -8,20 +8,44 @@ const SL = require('../assets/logic.js');
 const data = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'shelters.json'), 'utf8'));
 const items = data.items;
 
-test('дані: 377 проєктів, у кожного координати в межах України і відомий тип', () => {
-  assert.equal(items.length, 377);
-  assert.equal(data.count, 377);
+const done = items.filter(it => SL.stageOf(it) === 'done');
+const build = items.filter(it => SL.stageOf(it) === 'build');
+
+test('дані: 377 завершених і 127 на стадії будівництва, у кожного координати в межах України і відомий тип', () => {
+  assert.equal(items.length, 504);
+  assert.equal(data.count, 504);
+  assert.equal(done.length, 377);
+  assert.equal(build.length, 127);
+  // завершені йдуть першими: їхні номери в посиланнях (#s=) не зсунулись
+  assert.ok(items.slice(0, 377).every(it => !it.stage));
   for (const it of items) {
     assert.ok(it.lat > 44 && it.lat < 52.5 && it.lon > 22 && it.lon < 40.5, it.project);
     assert.ok(SL.TYPES.includes(it.type), it.type);
     assert.ok(SL.KINDS.includes(it.kind), it.kind);
-    assert.ok(Number.isInteger(it.id), it.project);
+    // ID — число; у трьох ПТО на стадії будівництва в джерелі не числовий / не схожий ID — лишено як є
+    assert.ok(Number.isInteger(it.id) || (it.stage === 'build' && it.kind === 'ПТО/ФПО'), it.project);
   }
+  for (const it of done) assert.ok(Number.isInteger(it.year) && it.year >= 2023 && it.year <= 2026, it.project);
+  for (const it of build) { assert.equal(it.stage, 'build'); assert.equal(it.year, null, it.project); }
+  assert.ok(items.every(it => it.stage === undefined || it.stage === 'build'));
+});
+
+test('на стадії будівництва: виправлений Перечин, громади з реєстру, назви типів і фінансування як у завершених', () => {
+  const per = build.find(it => it.id === 5331);
+  assert.equal(per.oblast, 'Закарпатська');
+  assert.equal(per.settlement, 'Перечин');
+  assert.ok(!build.some(it => it.id === 7896));
+  assert.ok(build.every(it => !/територіальна громада|бюджет/i.test(it.hromada)), 'громади без «територіальна громада» / «бюджет»');
+  assert.ok(build.every(it => !/^\[|^«.*»$/.test(it.project)), 'назви без обгорток');
+  assert.ok(build.every(it => /^(Субвенція\d\d(\/\d\d)*|Дотація)$/.test(it.funding)), 'фінансування в одному записі');
+  assert.equal(build.filter(it => it.type === 'Кап.ремонт та реконструкція ПРУ').length, 27);
+  assert.equal(SL.fundingLabel('Субвенція26'), 'Субвенція 2026');
 });
 
 test('службових колонок бази в даних немає', () => {
   const keys = new Set(items.flatMap(Object.keys));
-  for (const k of ['Перевірити', 'Що змінено', 'Рядок у джерелі', 'Джерело координат', 'КАТОТТГ', 'check', 'changes', 'allocated', 'used']) {
+  for (const k of ['Перевірити', 'Що змінено', 'Рядок у джерелі', 'Джерело координат', 'КАТОТТГ', 'check', 'changes', 'allocated', 'used',
+                   'Статус реалізації', 'Ідентифікація', 'Оперативний статус (щотижневий)', 'status', 'ident', 'plan']) {
     assert.ok(!keys.has(k), k);
   }
 });
@@ -40,7 +64,8 @@ test('громади: у кожного проєкту код громади с�
   assert.equal(hg.features.length, 1769);
   for (const f of hg.features) assert.match(f.properties.c, /^UA\d{7}$/);
   const H = data.hromadas;
-  assert.equal(Object.keys(H).length, 223);
+  assert.equal(Object.keys(H).length, new Set(items.map(it => it.hc)).size);
+  assert.equal(Object.keys(H).length, 296);
   const nm = s => String(s).toLowerCase().replace(/[’ʼ`]/g, "'");
   for (const it of items) {
     const x = H[it.hc];
@@ -65,26 +90,45 @@ test('fundingGroup / fundingLabel', () => {
   assert.equal(SL.fundingLabel('Дотація/субвенція23'), 'Дотація');
   for (const it of items) assert.ok(SL.FUNDING.includes(SL.fundingGroup(it.funding)), it.funding);
   // у даних «дотація і субвенція» вже зведена до «Дотація»
-  assert.equal(items.filter(it => /дотац/i.test(it.funding)).length, 46);
+  assert.equal(done.filter(it => /дотац/i.test(it.funding)).length, 46);
+  assert.equal(build.filter(it => /дотац/i.test(it.funding)).length, 26);
   assert.ok(items.every(it => !/дотац/i.test(it.funding) || it.funding === 'Дотація'));
   const f = SL.emptyFilters(); f.funding = 'Дотація';
+  assert.equal(SL.applyFilters(items, f).length, 72);
+  f.stage = 'done';
   assert.equal(SL.applyFilters(items, f).length, 46);
   // старе посилання на прибрану категорію не лишає фільтр, що нічого не показує
   assert.equal(SL.fromHash('#f=' + encodeURIComponent('Дотація і субвенція')).filters.funding, '');
   assert.equal(SL.fromHash('#f=' + encodeURIComponent('Дотація')).filters.funding, 'Дотація');
 });
 
+test('фільтр стадії: усі / завершені / на стадії будівництва; skip year знімає й стадію', () => {
+  const f = SL.emptyFilters();
+  assert.equal(f.stage, '');
+  assert.equal(SL.applyFilters(items, f).length, 504);
+  f.stage = 'done';
+  assert.equal(SL.applyFilters(items, f).length, 377);
+  f.stage = 'build';
+  assert.equal(SL.applyFilters(items, f).length, 127);
+  assert.equal(SL.applyFilters(items, f, 'year').length, 504);   // діаграма за роками з «Будуються» — одна вісь
+  assert.equal(SL.applyFilters(items, f, 'oblast').length, 127);
+  f.year = '2023';                                               // у тих, що будуються, року завершення немає
+  assert.equal(SL.applyFilters(items, f).length, 0);
+  assert.deepEqual(SL.STAGES, ['done', 'build']);
+  assert.equal(SL.STAGE_LABEL.build, 'На стадії будівництва');
+});
+
 test('фільтри: область, типи, рік, пошук з різними апострофами, skip', () => {
   const f = SL.emptyFilters();
-  assert.equal(SL.applyFilters(items, f).length, 377);
+  assert.equal(SL.applyFilters(items, f).length, 504);
   f.oblast = 'Київ';
   assert.equal(SL.applyFilters(items, f).length, 35);
-  assert.equal(SL.applyFilters(items, f, 'oblast').length, 377);
+  assert.equal(SL.applyFilters(items, f, 'oblast').length, 504);
   f.oblast = ''; f.types = ['Нове будівництво ПРУ'];
-  assert.equal(SL.applyFilters(items, f).length, 91);
+  assert.equal(SL.applyFilters(items, f).length, 91 + 96);
   f.types = []; f.year = '2023';
   assert.equal(SL.applyFilters(items, f).length, 152);
-  assert.equal(SL.applyFilters(items, f, 'year').length, 377);
+  assert.equal(SL.applyFilters(items, f, 'year').length, 504);
   const q = SL.emptyFilters(); q.q = "кам'янець";
   const r = SL.applyFilters(items, q);
   assert.ok(r.length >= 2 && r.every(it => SL.norm(it.hromada + it.school + it.project).includes("кам'янець")));
@@ -93,7 +137,7 @@ test('фільтри: область, типи, рік, пошук з різни
   // громада: за кодом; skip 'oblast' знімає всю географію; пошук знаходить і нову назву перейменованої
   const g = SL.emptyFilters(); g.oblast = 'Київ'; g.hromada = 'UA8000000';
   assert.equal(SL.applyFilters(items, g).length, 35);
-  assert.equal(SL.applyFilters(items, g, 'oblast').length, 377);
+  assert.equal(SL.applyFilters(items, g, 'oblast').length, 504);
   const ber = Object.keys(data.hromadas).find(c => data.hromadas[c].n === 'Берестинська');
   const its = items.map(it => Object.assign({}, it, it.hc === ber ? { hn: 'Берестинська' } : {}));
   const s = SL.emptyFilters(); s.q = 'берестинська';
@@ -102,20 +146,32 @@ test('фільтри: область, типи, рік, пошук з різни
   assert.equal(SL.applyFilters(items, g).length, items.filter(it => it.hromada === 'Красноградська').length);
 });
 
-test('summarize рахує суми й частку використаного', () => {
+test('summarize: кількість, з них на стадії будівництва, кошторис, місця', () => {
   const s = SL.summarize(items);
-  assert.equal(s.count, 377);
-  assert.ok(s.estimate > 2.3e10 && s.estimate < 2.34e10);
-  assert.ok(s.capacity > 160000);
+  assert.equal(s.count, 504);
+  assert.equal(s.build, 127);
+  const d = SL.summarize(done), b = SL.summarize(build);
+  assert.ok(d.estimate > 2.3e10 && d.estimate < 2.34e10);
+  assert.ok(b.estimate > 9.9e9 && b.estimate < 1.01e10);
+  assert.equal(Math.round(s.estimate), Math.round(d.estimate + b.estimate));
+  assert.ok(d.capacity > 160000);
   const none = SL.summarize([]);
   assert.equal(none.estimate, 0);
+  assert.equal(none.build, 0);
 });
 
-test('breakdown: за роками в заданому порядку, сума за типами = разом', () => {
-  const b = SL.breakdown(items, it => it.year, 'count', [2023, 2024, 2025, 2026]);
-  assert.deepEqual(b.map(r => r.key), [2023, 2024, 2025, 2026]);
-  assert.equal(b.reduce((a, r) => a + r.total, 0), 377);
-  for (const r of b) assert.equal(SL.TYPES.reduce((a, t) => a + r.byType[t], 0), r.total);
+test('breakdown: за роками в заданому порядку, сума за типами = разом, частка тих, що будуються', () => {
+  const keyFn = it => SL.stageOf(it) === 'build' ? 'build' : it.year;
+  const b = SL.breakdown(items, keyFn, 'count', [2023, 2024, 2025, 2026, 'build']);
+  assert.deepEqual(b.map(r => r.key), [2023, 2024, 2025, 2026, 'build']);
+  assert.equal(b.reduce((a, r) => a + r.total, 0), 504);
+  assert.deepEqual(b.map(r => r.build), [0, 0, 0, 0, 127]);
+  for (const r of b) {
+    assert.equal(SL.TYPES.reduce((a, t) => a + r.byType[t], 0), r.total);
+    assert.equal(SL.TYPES.reduce((a, t) => a + r.buildByType[t], 0), r.build);
+  }
+  const ob = SL.breakdown(items, it => it.oblast, 'count');
+  assert.equal(ob.reduce((a, r) => a + r.build, 0), 127);
   const o = SL.breakdown(items, it => it.oblast, 'estimate');
   for (let i = 1; i < o.length; i++) assert.ok(o[i - 1].total >= o[i].total);
 });
@@ -139,7 +195,7 @@ test('формати', () => {
 
 test('стан в адресі: туди й назад', () => {
   const f = SL.emptyFilters();
-  f.oblast = 'Харківська'; f.hromada = 'UA6312001'; f.types = ['Кап.ремонт та реконструкція ПРУ', 'Нове будівництво ПРУ']; f.year = '2025'; f.q = 'ліцей №1';
+  f.stage = 'done'; f.oblast = 'Харківська'; f.hromada = 'UA6312001'; f.types = ['Кап.ремонт та реконструкція ПРУ', 'Нове будівництво ПРУ']; f.year = '2025'; f.q = 'ліцей №1';
   const h = SL.toHash(f, { m: 'estimate', s: '12' });
   const back = SL.fromHash(h);
   assert.deepEqual(back.filters, f);
@@ -149,6 +205,9 @@ test('стан в адресі: туди й назад', () => {
   assert.equal(SL.toHash(SL.emptyFilters()), '');
   assert.equal(SL.fromHash('#m=щось').metric, 'count');
   assert.deepEqual(SL.fromHash('#t=Найпростіше укриття|Підземна школа').filters.types, ['Найпростіше укриття']);
+  assert.ok(h.includes('st=done'));
+  assert.equal(SL.fromHash('#st=build').filters.stage, 'build');
+  assert.equal(SL.fromHash('#st=щось').filters.stage, '');
 });
 
 test('CSV: BOM, крапка з комою, лапки навколо тексту з ; і "', () => {
@@ -158,7 +217,13 @@ test('CSV: BOM, крапка з комою, лапки навколо текст
   const row = csv.split('\r\n')[1];
   assert.ok(row.startsWith('"Ліцей ""Успіх""; №3";x;'));
   assert.ok(row.includes(';1234,5;'));
-  assert.equal(SL.toCSV(items).trim().split('\r\n').length, 378);
+  assert.equal(SL.toCSV(items).trim().split('\r\n').length, 505);
+  const head = SL.toCSV([]).replace('\ufeff', '').trim().split(';');
+  assert.ok(head.includes('Стадія'));
+  const rows = SL.toCSV([done[0], build[0]]).trim().split('\r\n');
+  const col = head.indexOf('Стадія');
+  assert.equal(rows[1].split(';')[col], 'Завершені');
+  assert.equal(rows[2].split(';')[col], 'На стадії будівництва');
 });
 
 test('радіус точки росте з місткістю й обмежений', () => {
