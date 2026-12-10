@@ -42,7 +42,7 @@ test('на стадії будівництва: Перечин, Прилуки, 
   // Прилуцька гімназія №2: кошти на одне укриття виділялись двічі — на карті один проєкт
   const pr = build.filter(it => it.id === 21176);
   assert.equal(pr.length, 1);
-  assert.equal(pr[0].estimate, 28440436);
+  assert.equal(pr[0].estimate, 44079636);
   assert.ok(build.every(it => !/територіальна громада|бюджет/i.test(it.hromada)), 'громади без «територіальна громада» / «бюджет»');
   assert.ok(build.every(it => !/^\[|^«.*»$/.test(it.project)), 'назви без обгорток');
   assert.ok(build.every(it => /^(Субвенція\d\d(\/\d\d)*|Дотація)$/.test(it.funding)), 'фінансування в одному записі');
@@ -154,13 +154,21 @@ test('фільтри: область, типи, рік, пошук з різни
   assert.equal(SL.applyFilters(items, g).length, items.filter(it => it.hromada === 'Красноградська').length);
 });
 
+test('кошториси в гривнях: без зайвих трьох нулів і без сум у тисячах', () => {
+  // до 10.12.2026 у 7 проєктах було в 1000 разів більше (3 млрд за найпростіше укриття), у 4 — у 1000 разів менше
+  for (const it of items) {
+    assert.ok(it.estimate >= 3e5 && it.estimate <= 5e8, it.school + ': ' + it.estimate);
+    if (it.capacity) assert.ok(it.estimate / it.capacity >= 400 && it.estimate / it.capacity <= 8e5, it.school + ': ' + it.estimate + ' / ' + it.capacity);
+  }
+});
+
 test('summarize: кількість, з них на стадії будівництва, кошторис, місця', () => {
   const s = SL.summarize(items);
   assert.equal(s.count, 503);
   assert.equal(s.build, 126);
   const d = SL.summarize(done), b = SL.summarize(build);
-  assert.ok(d.estimate > 2.3e10 && d.estimate < 2.34e10);
-  assert.ok(b.estimate > 9.9e9 && b.estimate < 1.01e10);
+  assert.equal(Math.round(d.estimate), 11160615920);
+  assert.equal(Math.round(b.estimate), 11351445534);
   assert.equal(Math.round(s.estimate), Math.round(d.estimate + b.estimate));
   assert.ok(d.capacity > 160000);
   const none = SL.summarize([]);
